@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- No network access: everything runs on your device. Inline script/style only. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111318">
+<title>Chord Lab</title>
+<style>
+:root { --bg: #fafafa; --fg: #16181d; --muted: #6b7280; --line: #e5e7eb; --card: #fff; --accent: #4f46e5; --bad: #b91c1c; }
+@media (prefers-color-scheme: dark) { :root { --bg: #111318; --fg: #e8eaf0; --muted: #9aa0ab; --line: #2a2e37; --card: #191c23; --accent: #a5b4fc; --bad: #f87171; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 18px 16px 60px; }
+h1 { font-size: 22px; margin: 0 0 4px; } .sub { color: var(--muted); font-size: 14px; margin: 0 0 16px; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0; }
+label { font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+input, select { font-size: 16px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); }
+#prog { width: 100%; font-size: 20px; padding: 10px 12px; font-family: ui-monospace, Menlo, monospace; }
+button { font-size: 15px; padding: 8px 13px; border-radius: 9px; border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; white-space: nowrap; }
+button.on, button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin: 14px 0; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.card.now { outline: 3px solid var(--accent); }
+.card.err { border-color: var(--bad); }
+.card .sym { font-size: 20px; font-weight: 700; }
+.card .notes { font-family: ui-monospace, Menlo, monospace; font-size: 13px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
+.card .err { color: var(--bad); font-size: 13px; }
+.small { font-size: 13px; color: var(--muted); }
+.sec { margin: 22px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+p { line-height: 1.5; }
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 8px 14px; border-radius: 20px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+#toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Chord Lab</h1>
+  <p class="sub">Type or pick a progression, hear it, and download MIDI to drag into Logic Pro. Runs entirely on this device.</p>
+
+  <div class="row">
+    <label>Key <select id="key"></select></label>
+    <label>Mode <select id="mode"><option value="minor">minor</option><option value="major">major</option></select></label>
+    <label>Pick for me <select id="mood"><option value="">— mood —</option></select></label>
+    <label>BPM <input id="bpm" type="number" step="any" min="40" max="220" value="76" style="width:80px"></label>
+    <label>Bars per chord <select id="bars"><option value="1">1</option><option value="2">2</option></select></label>
+  </div>
+  <label>Progression (chord symbols, spaces between)
+    <input id="prog" autocomplete="off" autocapitalize="off" spellcheck="false" value="Am9 Fmaj9 Cmaj7 Em9">
+  </label>
+  <div class="row">
+    <button id="tDown">− semitone</button><button id="tUp">+ semitone</button>
+    <span class="small">Understands: m, maj7, m9, 11, 13, sus2/4, add9, 6, 6/9, dim, ø (m7b5), aug, b9, #11, slash chords like C/E.</span>
+  </div>
+
+  <div class="row">
+    <label>Voicing <select id="style">
+      <option value="neo">Neo-soul (root low, rich top)</option>
+      <option value="wide">Wide pad (2 octaves)</option>
+      <option value="close">Close (simple block chords)</option></select></label>
+    <label>Rhythm <select id="pattern"></select></label>
+    <label>Bass <select id="bass"><option value="none">No bass</option></select></label>
+    <label>Bass range <select id="bassOct"><option value="low">808 / sub (E1–E2)</option><option value="high">Bass guitar (E2–E3)</option></select></label>
+    <label>Swing <input id="swing" type="range" min="50" max="66" value="50"></label>
+    <label style="flex-direction:row;align-items:center;gap:6px"><input id="human" type="checkbox" checked> Humanize</label>
+    <label style="flex-direction:row;align-items:center;gap:6px"><input id="withRoot" type="checkbox" checked> Root in chords</label>
+  </div>
+
+  <div class="cards" id="cards"></div>
+
+  <div class="row">
+    <button id="play" class="primary">▶︎ Preview</button>
+    <button id="dlBoth">⬇ MIDI: chords + bass</button>
+    <button id="dlChords">⬇ Chords only</button>
+    <button id="dlBass">⬇ Bass only</button>
+    <button id="copy">Copy for Claude</button>
+  </div>
+
+  <div class="sec">Into Logic Pro</div>
+  <p class="small">Drag the downloaded .mid file onto the empty area of the Tracks window. You get a track per part (Chords, Bass). If Logic asks whether to use the file's tempo, say yes, or set your project to the same BPM first. Then pick your sounds: try Vintage Electric Piano or an Alchemy pad for chords, and a sine/808 or Studio Bass for bass. The file also carries the chord names as markers. For a matching groove, add a Session Player and let it follow the chord track.</p>
+  <div class="sec">Get more ideas from Claude</div>
+  <p class="small">"Copy for Claude" copies the progression with every voicing. Paste it into Claude or ChatGPT and ask for reharmonizations in the same mood. Paste the chord symbols you like back in here.</p>
+</main>
+<div id="toast"></div>
+<script>
+"use strict";
+// ---------- Chord Lab core (pure functions; tested in node by tools/test_chordlab.js) ----------
+const CL = (() => {
+  const SHARP = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+  const FLAT = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+  const LETTER = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  const pcOf = name => { const m = /^([A-G])([#b]?)$/.exec(name); if (!m) return null; return (LETTER[m[1]] + (m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0) + 12) % 12; };
+  // keys that read better with flats
+  const usesFlats = (tonic, minor) => (minor ? [2, 7, 0, 5, 10, 3, 8] : [5, 10, 3, 8, 1, 6]).includes(tonic);
+  const noteName = (pc, flats) => (flats ? FLAT : SHARP)[((pc % 12) + 12) % 12];
+  const midiName = (m, flats) => noteName(m % 12, flats) + (Math.floor(m / 12) - 1);
+
+  // ---- chord symbols ----
+  // Returns { root, bass, tones: [semitones above root], symbol } or { error }
+  function parse(sym) {
+    const raw = sym.trim();
+    let m = /^([A-G][#b]?)(.*)$/.exec(raw);
+    if (!m) return { error: "Start with a note A-G: " + raw };
+    const root = pcOf(m[1]);
+    let q = m[2].replace(/\s+/g, "").replace(/♭/g, "b").replace(/♯/g, "#").replace(/Δ/g, "maj").replace(/°/g, "dim").replace(/ø/g, "m7b5");
+    q = q.replace(/6\/9/g, "69");
+    let bass = null;
+    const sl = /\/([A-G][#b]?)$/.exec(q);
+    if (sl) { bass = pcOf(sl[1]); q = q.slice(0, sl.index); }
+    const t = new Set([0]);
+    let third = 4, fifth = 7, seventh = null, ext = [];
+    let s = q;
+    const take = re => { const r = re.exec(s); if (r) { s = s.slice(0, r.index) + s.slice(r.index + r[0].length); return r; } return null; };
+    const alts = [];
+    let am; const altRe = /([b#])(5|9|11|13)/g;
+    while ((am = altRe.exec(q))) alts.push(am[1] + am[2]);
+    s = s.replace(/\(?[b#](5|9|11|13)\)?/g, "");
+    const addR = take(/add(9|11|13|2|4)/);
+    const sus = take(/sus(2|4)?/);
+    let minor = false, dim = false, aug = false, half = false, majSeven = false;
+    if (take(/^(m7b5)/)) { minor = true; half = true; }
+    else if (take(/^(dim)/)) dim = true;
+    else if (take(/^(aug|\+)/)) aug = true;
+    if (take(/^(mmaj|mMaj|minmaj|m\(maj\)|-maj|mM)/)) { minor = true; majSeven = true; }
+    else if (take(/^(maj|Maj|MA|ma|M)/)) majSeven = true;
+    else if (take(/^(min|m|-)/)) minor = true;
+    const num = take(/^(69|13|11|9|7|6|5)/);
+    s = s.replace(/[()]/g, "");
+    if (s.length) return { error: "Didn't understand \"" + s + "\" in " + raw };
+    if (minor) third = 3;
+    if (dim) { third = 3; fifth = 6; }
+    if (half) { third = 3; fifth = 6; seventh = 10; }
+    if (aug) fifth = 8;
+    if (sus) third = sus[1] === "2" ? 2 : 5;
+    const n = num ? num[1] : null;
+    if (n === "5") { third = null; }
+    const needsSeventh = ["7", "9", "11", "13"].includes(n);
+    if (needsSeventh && seventh == null) seventh = dim && n === "7" && !half ? 9 : majSeven ? 11 : 10;
+    if (n === "6") ext.push(9);
+    if (n === "69") ext.push(9, 14);
+    if (n === "9") ext.push(14);
+    if (n === "11") { ext.push(14, 17); if (!minor && !sus) third = null; }   // dominant/major 11: drop the 3rd
+    if (n === "13") ext.push(14, 21);
+    if (addR) ext.push({ 9: 14, 2: 14, 11: 17, 4: 17, 13: 21 }[addR[1]]);
+    if (third != null) t.add(third);
+    if (fifth != null) t.add(fifth);
+    if (seventh != null) t.add(seventh);
+    ext.forEach(e => t.add(e));
+    for (const a of alts) {
+      const map = { b5: 6, "#5": 8, b9: 13, "#9": 15, "#11": 18, b13: 20, "b11": 16, "#13": 22 };
+      if (a === "b5" || a === "#5") t.delete(7);
+      if (a === "b9" || a === "#9") t.delete(14);
+      if (a === "#11") t.delete(17);
+      if (a === "b13") t.delete(21);
+      if (map[a] != null) t.add(map[a]);
+      if (seventh == null && (a.endsWith("9") || a.endsWith("11") || a.endsWith("13"))) t.add(10);
+    }
+    return { root, bass, tones: [...t].sort((a, b) => a - b), symbol: raw };
+  }
+  function splitProgression(text) { return text.split(/[\s,|]+/).map(x => x.trim()).filter(Boolean); }
+
+  // ---- moods: scale degrees (semitones above the tonic) + chord quality ----
+  const MOODS = {
+    minor: [
+      { name: "Late-night R&B", chords: [[0, "m9"], [8, "maj9"], [3, "maj7"], [7, "m9"]] },
+      { name: "Moody trap soul", chords: [[0, "m11"], [5, "m9"], [8, "maj7"], [7, "7b9"]] },
+      { name: "Nostalgic", chords: [[0, "m9"], [10, "6"], [8, "maj7"], [7, "m7"]] },
+      { name: "Dark / cinematic", chords: [[0, "m"], [1, "maj7"], [0, "m"], [7, "m"]] },
+      { name: "Floating", chords: [[0, "m9"], [5, "m9"], [0, "m9"], [10, "maj9"]] },
+    ],
+    major: [
+      { name: "Hopeful pop", chords: [[0, "maj7"], [7, "/11"], [9, "m9"], [5, "maj9"]] },
+      { name: "Neo-soul glide", chords: [[5, "maj9"], [4, "m7"], [9, "m9"], [2, "m9"]] },
+      { name: "Sunday morning", chords: [[0, "maj9"], [4, "m7"], [5, "maj7"], [5, "m6"]] },
+      { name: "Bright bounce", chords: [[0, "add9"], [9, "m7"], [2, "m9"], [7, "9"]] },
+      { name: "Love song", chords: [[0, "maj7"], [9, "m9"], [2, "m7"], [7, "13"]] },
+    ],
+  };
+  function moodProgression(tonic, minor, mood) {
+    const flats = usesFlats(tonic, minor);
+    return mood.chords.map(([deg, q]) => {
+      const r = (tonic + deg) % 12;
+      if (q.startsWith("/")) { const b = (tonic + +q.slice(1)) % 12; return noteName(r, flats) + "/" + noteName(b, flats); }
+      return noteName(r, flats) + q;
+    }).join(" ");
+  }
+  function transpose(text, semis, flats) {
+    return splitProgression(text).map(sym => sym.replace(/^([A-G][#b]?)/, n => noteName(pcOf(n) + semis, flats))
+      .replace(/\/([A-G][#b]?)$/, (x, n) => "/" + noteName(pcOf(n) + semis, flats))).join(" ");
+  }
+
+  // ---- voicing with smooth voice leading ----
+  function combos(options) { return options.reduce((acc, opts) => acc.flatMap(a => opts.map(o => a.concat([o]))), [[]]); }
+  function movement(prev, next) {
+    if (!prev) return 0;
+    const a = [...prev].sort((x, y) => x - y), b = [...next].sort((x, y) => x - y), n = Math.max(a.length, b.length);
+    let cost = 0;
+    for (let i = 0; i < n; i++) cost += Math.abs((a[Math.min(i, a.length - 1)] || 0) - (b[Math.min(i, b.length - 1)] || 0));
+    return cost + 2 * Math.abs(a[a.length - 1] - b[b.length - 1]);   // keep the top note smooth
+  }
+  // style: "close" | "neo" | "wide"; returns { low: [midi], upper: [midi] }
+  function voice(ch, style, prev, includeRoot = true) {
+    const bassPc = ch.bass != null ? ch.bass : ch.root;
+    let pcs = ch.tones.map(t => (ch.root + t) % 12);
+    const upperPcs = [...new Set(pcs.filter(p => p !== ch.root || style === "close"))];
+    // thin out big chords: drop the 5th first if there are 5+ upper tones
+    let up = upperPcs;
+    if (up.length > 4) { const fifth = (ch.root + 7) % 12; if (up.includes(fifth)) up = up.filter(p => p !== fifth); }
+    if (up.length > 5) up = up.slice(0, 5);
+    const range = style === "close" ? [52, 74] : style === "wide" ? [55, 86] : [55, 79];
+    const opts = up.map(pc => { const o = []; for (let m = range[0]; m <= range[1]; m++) if (m % 12 === pc) o.push(m); return o; });
+    let best = null, bestScore = Infinity;
+    for (const c of combos(opts)) {
+      const s = [...c].sort((a, b) => a - b), span = s[s.length - 1] - s[0];
+      let gaps = 0, tight = 0;
+      for (let i = 1; i < s.length; i++) { const g = s[i] - s[i - 1]; if (g === 0) gaps += 50; if (g < 3 && s[i] < 60) tight += 6; if (g === 1) tight += 10; }
+      const spread = style === "close" ? Math.max(0, span - 12) * 3 : style === "wide" ? Math.max(0, 14 - span) * 2 + Math.max(0, span - 26) * 2 : Math.max(0, span - 17) * 2 + Math.max(0, 7 - span) * 2;
+      const center = prev ? 0 : Math.abs(s.reduce((a, b) => a + b, 0) / s.length - (style === "wide" ? 68 : 64)) * 1.5;
+      const score = movement(prev && prev.upper, s) + gaps + tight + spread + center;
+      if (score < bestScore) { bestScore = score; best = s; }
+    }
+    let low = [];
+    if (includeRoot && style !== "close") {
+      let r = bassPc + 36; while (r < 40) r += 12; while (r > 51) r -= 12;   // E2..Eb3
+      low = [r];
+      if (style === "wide") { const f = r + 7; if (!best.includes(f)) low.push(f); }
+    } else if (includeRoot && style === "close" && ch.bass != null) {
+      let r = bassPc + 36; while (r < 40) r += 12; while (r > 51) r -= 12; low = [r];
+    }
+    return { low, upper: best || [] };
+  }
+  function voiceAll(chords, style, includeRoot) {
+    const out = []; let prev = null;
+    for (const ch of chords) { const v = voice(ch, style, prev, includeRoot); out.push(v); prev = v; }
+    return out;
+  }
+
+  // ---- rhythm: events in beats ----
+  const PATTERNS = {
+    sustain: { name: "Sustain (pads)", hits: bars => [[0, bars * 4 - 0.05, 1]] },
+    stabs: { name: "Neo-soul stabs", hits: bars => Array.from({ length: bars }, (_, b) => [[0, 1.4, 1], [1.75, 0.5, 0.75], [2.5, 0.9, 0.85], [3.5, 0.4, 0.7]].map(([t, d, v]) => [b * 4 + t, d, v])).flat() },
+    pulse: { name: "Quarter-note pulse", hits: bars => Array.from({ length: bars * 4 }, (_, i) => [i, 0.85, i % 4 === 0 ? 1 : 0.8]) },
+    halftime: { name: "Half-time pad + stab", hits: bars => Array.from({ length: bars }, (_, b) => [[0, 2.4, 1], [3, 0.8, 0.7]].map(([t, d, v]) => [b * 4 + t, d, v])).flat() },
+    arp8: { name: "Arpeggio 1/8 up", arp: 0.5, dir: "up" },
+    arp16: { name: "Arpeggio 1/16 up-down", arp: 0.25, dir: "updown" },
+  };
+  const BASS = {
+    sustain: { name: "Sustained roots", hits: bars => [[0, bars * 4 - 0.05, 1, 0]] },
+    bounce: { name: "808 bounce", hits: bars => Array.from({ length: bars }, (_, b) => [[0, 1.5, 1, 0], [1.75, 0.5, 0.8, 0], [2.5, 1.25, 0.9, 0], [3.75, 0.25, 0.7, 12]].map(([t, d, v, o]) => [b * 4 + t, d, v, o])).flat() },
+    rootfifth: { name: "Root - fifth", hits: bars => Array.from({ length: bars }, (_, b) => [[0, 1.5, 1, 0], [2, 0.9, 0.8, 7], [3, 0.9, 0.85, 0]].map(([t, d, v, o]) => [b * 4 + t, d, v, o])).flat() },
+    walkin: { name: "Walk into the next chord", walk: true },
+  };
+  // Swing: an off-beat note (the 2nd of each pair of `unit`-long notes) moves to `swing` of the pair (0.5 = straight)
+  function swingT(t, swing, unit = 0.5) {
+    const pair = 2 * unit, pos = ((t % pair) + pair) % pair;
+    return Math.abs(pos - unit) < 1e-6 ? t - pos + swing * pair : t;
+  }
+  // Build note events: [{ t, d, n, v, ch }] in beats; ch 0 = chords, 1 = bass
+  function render(chords, voicings, opt) {
+    const ev = [], barsPer = opt.barsPerChord, beatsPer = barsPer * 4;
+    const rnd = opt.seed != null ? (() => { let s = opt.seed; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })() : Math.random;
+    const hv = v => Math.max(1, Math.min(127, Math.round(v * (opt.velocity || 92) + (opt.humanize ? (rnd() - 0.5) * 16 : 0))));
+    const ht = t => t + (opt.humanize ? (rnd() - 0.5) * 0.03 : 0);
+    chords.forEach((ch, i) => {
+      const t0 = i * beatsPer, v = voicings[i], all = [...v.low, ...v.upper];
+      const pat = PATTERNS[opt.pattern] || PATTERNS.sustain;
+      if (pat.arp) {
+        const up = [...v.upper].sort((a, b) => a - b), seq = pat.dir === "up" ? up : up.concat(up.slice(1, -1).reverse());
+        for (let k = 0, t = 0; t < beatsPer - 1e-6; k++, t += pat.arp)
+          ev.push({ t: ht(t0 + swingT(t, opt.swing || 0.5, pat.arp)), d: pat.arp * 0.9, n: seq[k % seq.length], v: hv(k % 4 === 0 ? 1 : 0.8), ch: 0 });
+        if (v.low.length) ev.push({ t: t0, d: beatsPer - 0.05, n: v.low[0], v: hv(0.7), ch: 0 });
+      } else {
+        for (const [t, d, vel] of pat.hits(barsPer)) for (const n of all) ev.push({ t: ht(t0 + swingT(t, opt.swing || 0.5)), d, n, v: hv(vel * (n === v.low[0] ? 0.9 : 1)), ch: 0 });
+      }
+      if (opt.bass !== "none") {
+        const bpc = ch.bass != null ? ch.bass : ch.root;
+        let root = bpc + 24; const lo = opt.bassOctave === "high" ? 40 : 28;
+        while (root < lo) root += 12; while (root >= lo + 12) root -= 12;
+        const b = BASS[opt.bass] || BASS.sustain;
+        if (b.walk) {
+          ev.push({ t: t0, d: beatsPer - 1.05, n: root, v: hv(1), ch: 1 });
+          const nxt = chords[(i + 1) % chords.length], np = nxt.bass != null ? nxt.bass : nxt.root;
+          let target = np + 24; while (target < lo) target += 12; while (target >= lo + 12) target -= 12;
+          const fifth = root + 7 < lo + 19 ? root + 7 : root - 5;          // beat 4: the fifth
+          const approach = target === root ? root + 2 : target + (target > root ? -1 : 1);   // last 1/8: a half step into the next root
+          ev.push({ t: t0 + beatsPer - 1, d: 0.45, n: fifth, v: hv(0.75), ch: 1 });
+          ev.push({ t: t0 + beatsPer - 0.5, d: 0.45, n: approach, v: hv(0.8), ch: 1 });
+        } else for (const [t, d, vel, o] of b.hits(barsPer)) ev.push({ t: t0 + t, d, n: root + o, v: hv(vel), ch: 1 });
+      }
+    });
+    return ev.map(e => ({ ...e, t: Math.max(0, e.t) })).sort((a, b) => a.t - b.t || a.n - b.n);
+  }
+
+  // ---- Standard MIDI File (type 1): tempo/markers track + one track per part ----
+  function vlq(n) { const out = [n & 0x7f]; while ((n >>= 7)) out.unshift((n & 0x7f) | 0x80); return out; }
+  function str(s) { return Array.from(new TextEncoder().encode(s)); }
+  function midiFile(events, opt) {
+    const PPQ = 480, tracks = [];
+    const usPerBeat = Math.round(60000000 / opt.bpm);
+    const meta = [{ tick: 0, bytes: [0xff, 0x51, 0x03, (usPerBeat >> 16) & 255, (usPerBeat >> 8) & 255, usPerBeat & 255] },
+      { tick: 0, bytes: [0xff, 0x58, 0x04, 4, 2, 24, 8] }, { tick: 0, bytes: [0xff, 0x03, ...vlq(str("Chord Lab").length), ...str("Chord Lab")] }];
+    (opt.markers || []).forEach(m => { const b = str(m.text); meta.push({ tick: Math.round(m.t * PPQ), bytes: [0xff, 0x06, ...vlq(b.length), ...b] }); });
+    tracks.push(meta);
+    for (const part of opt.parts) {
+      const list = [{ tick: 0, bytes: [0xff, 0x03, ...vlq(str(part.name).length), ...str(part.name)] }];
+      for (const e of events.filter(x => x.ch === part.ch)) {
+        const on = Math.round(e.t * PPQ), off = Math.max(on + 1, Math.round((e.t + e.d) * PPQ));
+        list.push({ tick: on, bytes: [0x90 | part.ch, e.n, e.v], order: 1 });
+        list.push({ tick: off, bytes: [0x80 | part.ch, e.n, 0], order: 0 });
+      }
+      tracks.push(list);
+    }
+    const chunks = [];
+    const header = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, tracks.length, (PPQ >> 8) & 255, PPQ & 255];
+    chunks.push(...header);
+    for (const tr of tracks) {
+      tr.sort((a, b) => a.tick - b.tick || (a.order || 0) - (b.order || 0));
+      const data = []; let last = 0;
+      for (const ev of tr) { data.push(...vlq(ev.tick - last), ...ev.bytes); last = ev.tick; }
+      data.push(0, 0xff, 0x2f, 0);
+      const len = data.length;
+      chunks.push(0x4d, 0x54, 0x72, 0x6b, (len >>> 24) & 255, (len >>> 16) & 255, (len >>> 8) & 255, len & 255, ...data);
+    }
+    return new Uint8Array(chunks);
+  }
+  return { parse, splitProgression, MOODS, moodProgression, transpose, voiceAll, render, PATTERNS, BASS, midiFile, noteName, midiName, pcOf, usesFlats };
+})();
+// ---------- end Chord Lab core ----------
+
+const $ = id => document.getElementById(id);
+const KEY = "chordLab.v1";
+const els = ["key", "mode", "bpm", "bars", "prog", "style", "pattern", "bass", "bassOct", "swing", "human", "withRoot"];
+function toast(m) { const t = $("toast"); t.textContent = m; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 1600); }
+CL.noteName && ["C","C#","D","Eb","E","F","F#","G","Ab","A","Bb","B"].forEach((n, i) => { const o = document.createElement("option"); o.value = i; o.textContent = n; $("key").appendChild(o); });
+Object.entries(CL.PATTERNS).forEach(([k, p]) => { const o = document.createElement("option"); o.value = k; o.textContent = p.name; $("pattern").appendChild(o); });
+Object.entries(CL.BASS).forEach(([k, p]) => { const o = document.createElement("option"); o.value = k; o.textContent = p.name; $("bass").appendChild(o); });
+$("key").value = 9; $("pattern").value = "stabs"; $("bass").value = "bounce";
+function fillMoods() {
+  const sel = $("mood"); sel.replaceChildren(); const z = document.createElement("option"); z.value = ""; z.textContent = "— mood —"; sel.appendChild(z);
+  CL.MOODS[$("mode").value].forEach((m, i) => { const o = document.createElement("option"); o.value = i; o.textContent = m.name; sel.appendChild(o); });
+}
+// restore saved settings
+try { const s = JSON.parse(localStorage.getItem(KEY)) || {}; els.forEach(k => { if (s[k] == null) return; const e = $(k); if (e.type === "checkbox") e.checked = s[k]; else e.value = s[k]; }); } catch (e) { /* defaults */ }
+fillMoods();
+function saveState() { const s = {}; els.forEach(k => { const e = $(k); s[k] = e.type === "checkbox" ? e.checked : e.value; }); localStorage.setItem(KEY, JSON.stringify(s)); }
+function opts() { return { barsPerChord: +$("bars").value, pattern: $("pattern").value, bass: $("bass").value, bassOctave: $("bassOct").value, humanize: $("human").checked, swing: +$("swing").value / 100, velocity: 92 }; }
+let state = null;
+function compute() {
+  const syms = CL.splitProgression($("prog").value), parsed = syms.map(CL.parse);
+  const good = parsed.filter(p => !p.error);
+  const voicings = good.length ? CL.voiceAll(good, $("style").value, $("withRoot").checked) : [];
+  state = { syms, parsed, good, voicings };
+  const flats = CL.usesFlats(+$("key").value, $("mode").value === "minor");
+  const frag = document.createDocumentFragment(); let gi = 0;
+  parsed.forEach((p, i) => {
+    const card = document.createElement("div"); card.className = "card" + (p.error ? " err" : "");
+    const sym = document.createElement("div"); sym.className = "sym"; sym.textContent = syms[i]; card.appendChild(sym);
+    const n = document.createElement("div");
+    if (p.error) { n.className = "err"; n.textContent = p.error; }
+    else { const v = voicings[gi++]; n.className = "notes"; n.textContent = (v.low.length ? "low: " + v.low.map(m => CL.midiName(m, flats)).join(" ") + "\n" : "") + "top: " + v.upper.map(m => CL.midiName(m, flats)).join(" "); n.style.whiteSpace = "pre-line"; card.dataset.idx = gi - 1; }
+    card.appendChild(n); frag.appendChild(card);
+  });
+  $("cards").replaceChildren(frag); saveState();
+}
+els.forEach(k => $(k).addEventListener("input", () => { compute(); if (playing) restart(); }));
+$("mode").addEventListener("change", fillMoods);
+$("mood").addEventListener("change", () => {
+  const i = $("mood").value; if (i === "") return;
+  $("prog").value = CL.moodProgression(+$("key").value, $("mode").value === "minor", CL.MOODS[$("mode").value][+i]);
+  compute(); if (playing) restart();
+});
+function transposeBy(s) {
+  const k = (+$("key").value + s + 12) % 12; $("key").value = k;
+  $("prog").value = CL.transpose($("prog").value, s, CL.usesFlats(k, $("mode").value === "minor")); compute(); if (playing) restart();
+}
+$("tUp").addEventListener("click", () => transposeBy(1)); $("tDown").addEventListener("click", () => transposeBy(-1));
+
+// ---- MIDI downloads ----
+function events() { return CL.render(state.good, state.voicings, opts()); }
+function download(parts, suffix) {
+  if (!state.good.length) { toast("Fix the chords first"); return; }
+  const bytes = CL.midiFile(events(), { bpm: +$("bpm").value || 76, parts, markers: state.good.map((c, i) => ({ t: i * 4 * +$("bars").value, text: c.symbol })) });
+  const name = (state.good.map(c => c.symbol).join("-").replace(/[^A-Za-z0-9#-]+/g, "") || "chords").slice(0, 60) + "-" + Math.round(+$("bpm").value) + "bpm" + suffix + ".mid";
+  const url = URL.createObjectURL(new Blob([bytes], { type: "audio/midi" })), a = document.createElement("a");
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000); toast("Downloaded " + name);
+}
+$("dlBoth").addEventListener("click", () => download([{ name: "Chords", ch: 0 }, { name: "Bass", ch: 1 }], ""));
+$("dlChords").addEventListener("click", () => download([{ name: "Chords", ch: 0 }], "-chords"));
+$("dlBass").addEventListener("click", () => { if ($("bass").value === "none") { toast("Pick a bass pattern first"); return; } download([{ name: "Bass", ch: 1 }], "-bass"); });
+$("copy").addEventListener("click", async () => {
+  const flats = CL.usesFlats(+$("key").value, $("mode").value === "minor");
+  const lines = ["Progression in " + $("key").selectedOptions[0].textContent + " " + $("mode").value + ", " + $("bpm").value + " BPM, " + $("bars").value + " bar(s) per chord:"];
+  state.good.forEach((c, i) => { const v = state.voicings[i]; lines.push(c.symbol + ": " + [...v.low, ...v.upper].map(m => CL.midiName(m, flats)).join(" ")); });
+  lines.push("", "Give me 3 reharmonizations in the same mood for R&B / melodic rap: richer voicings, one with a borrowed or passing chord, and a darker one. Chord symbols only, spaces between, so I can paste them into Chord Lab.");
+  try { await navigator.clipboard.writeText(lines.join("\n")); toast("Copied for Claude"); } catch (e) { toast("Copy failed"); }
+});
+
+// ---- preview synth ----
+let AC = null, playing = false, timer = null, nodes = [];
+function ctx() { if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)(); if (AC.state !== "running") AC.resume().catch(() => {}); return AC; }
+function voiceNote(t, dur, midi, vel, bass) {
+  const c = AC, f = 440 * Math.pow(2, (midi - 69) / 12), g = c.createGain(), out = c.createGain();
+  out.gain.value = (bass ? 0.5 : 0.12) * (vel / 127);
+  const o1 = c.createOscillator(); o1.type = bass ? "sine" : "triangle"; o1.frequency.value = f;
+  const o2 = c.createOscillator(); o2.type = "sine"; o2.frequency.value = bass ? f * 2 : f * 2.0;
+  const g2 = c.createGain(); g2.gain.value = bass ? 0.25 : 0.35;
+  const lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = bass ? 900 : 2600;
+  o1.connect(g); o2.connect(g2); g2.connect(g); g.connect(lp); lp.connect(out); out.connect(c.destination);
+  const end = t + Math.max(0.08, dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(1, t + 0.008);
+  g.gain.exponentialRampToValueAtTime(bass ? 0.7 : 0.35, t + 0.4); g.gain.setValueAtTime(bass ? 0.7 : 0.35, end - 0.03); g.gain.exponentialRampToValueAtTime(0.0001, end + (bass ? 0.08 : 0.35));
+  o1.start(t); o2.start(t); o1.stop(end + 0.4); o2.stop(end + 0.4); nodes.push(o1, o2);
+}
+function schedule(t0) {
+  const spb = 60 / (+$("bpm").value || 76), ev = events();
+  ev.forEach(e => voiceNote(t0 + e.t * spb, e.d * spb, e.n, e.v, e.ch === 1));
+  const lenBeats = state.good.length * 4 * +$("bars").value;
+  return { t0, len: lenBeats * spb, spb };
+}
+let loop = null;
+function start() {
+  if (!state.good.length) { toast("Fix the chords first"); return; }
+  const c = ctx(); playing = true; $("play").textContent = "■ Stop";
+  loop = schedule(c.currentTime + 0.1);
+  timer = setInterval(() => {
+    const now = c.currentTime;
+    if (now > loop.t0 + loop.len - 0.25) loop = schedule(loop.t0 + loop.len);
+    const beat = (now - loop.t0) / loop.spb, idx = Math.floor(beat / (4 * +$("bars").value));
+    document.querySelectorAll(".card").forEach(cd => cd.classList.toggle("now", cd.dataset.idx === String(idx)));
+  }, 40);
+}
+function stop() { playing = false; clearInterval(timer); nodes.forEach(n => { try { n.stop(); } catch (e) {} }); nodes = []; $("play").textContent = "▶︎ Preview"; document.querySelectorAll(".card.now").forEach(c => c.classList.remove("now")); }
+function restart() { stop(); start(); }
+$("play").addEventListener("click", () => (playing ? stop() : start()));
+compute();
+</script>
+</body>
+</html>
