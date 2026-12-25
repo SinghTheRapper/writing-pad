@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- No network access: files are analyzed on this device and never uploaded. Inline script/style only. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111318">
+<title>Mix Check</title>
+<style>
+:root { --bg: #fafafa; --fg: #16181d; --muted: #6b7280; --line: #e5e7eb; --card: #fff; --accent: #4f46e5; --ok: #15803d; --bad: #b91c1c; --warn: #b45309; }
+@media (prefers-color-scheme: dark) { :root { --bg: #111318; --fg: #e8eaf0; --muted: #9aa0ab; --line: #2a2e37; --card: #191c23; --accent: #a5b4fc; --ok: #4ade80; --bad: #f87171; --warn: #fbbf24; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 18px 16px 60px; }
+h1 { font-size: 22px; margin: 0 0 4px; } h2 { font-size: 17px; margin: 0 0 8px; }
+.sub, .small { color: var(--muted); font-size: 13px; } .sub { font-size: 14px; margin: 0 0 14px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 14px 0; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 8px 0; }
+button, .filebtn { font-size: 15px; padding: 8px 13px; border-radius: 9px; border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; white-space: nowrap; }
+.filebtn { position: relative; overflow: hidden; background: var(--accent); color: #fff; border-color: var(--accent); }
+.filebtn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 100px; }
+input[type=number], input[type=text] { font-size: 15px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); }
+table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 6px 0; }
+th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 4px; }
+td { padding: 6px 4px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.bar { height: 10px; border-radius: 3px; display: inline-block; vertical-align: middle; }
+.notes li { margin: 6px 0; line-height: 1.45; }
+.pos { color: var(--warn); } .neg { color: var(--accent); } .okc { color: var(--ok); } .badc { color: var(--bad); }
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 8px 14px; border-radius: 20px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+#toast.show { opacity: 1; }
+p { line-height: 1.5; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Mix Check</h1>
+  <p class="sub">Compare your bounce to your reference songs, and find where the vocal needs riding. Files are analyzed on this device and never uploaded. Only the measurements are saved.</p>
+
+  <div class="card">
+    <h2>1 · Your references</h2>
+    <p class="small">Load the reference songs once (WAV, AIFF, MP3 or M4A, e.g. bought from the iTunes Store; streamed songs can't be loaded). Only their measurements are kept, and the average of all of them is your target.</p>
+    <div class="row"><label class="filebtn">+ Add reference<input id="refFile" type="file" accept="audio/*,.wav,.aif,.aiff,.mp3,.m4a" multiple></label><span id="refStatus" class="small"></span></div>
+    <div id="refList"></div>
+  </div>
+
+  <div class="card">
+    <h2>2 · Check your mix</h2>
+    <p class="small">Bounce the whole song from Logic (File → Bounce → Project or Section; WAV, 24-bit). Check it after mastering, or before, with the limiter bypassed, to judge just the balance.</p>
+    <div class="row"><label class="filebtn">Load your mix<input id="mixFile" type="file" accept="audio/*,.wav,.aif,.aiff,.mp3,.m4a"></label><span id="mixStatus" class="small"></span></div>
+    <div id="mixOut"></div>
+  </div>
+
+  <div class="card">
+    <h2>3 · Vocal sit check</h2>
+    <p class="small">Bounce two stems from bar 1 to the end, the same length: <b>vocals only</b> (solo the vocal bus, keep its reverb and delay) and <b>instrumental only</b> (mute the vocals). The check measures the vocal against the beat bar by bar and lists where to ride it.</p>
+    <div class="row">
+      <label class="filebtn">Vocal stem<input id="vocFile" type="file" accept="audio/*,.wav,.aif,.aiff,.mp3,.m4a"></label>
+      <label class="filebtn">Instrumental stem<input id="instFile" type="file" accept="audio/*,.wav,.aif,.aiff,.mp3,.m4a"></label>
+      <span class="small">BPM <input id="bpm" type="number" step="any" value="" placeholder="auto" style="width:80px"></span>
+      <span class="small">Bar 1 at <input id="bar1" type="number" step="0.01" value="0" style="width:80px"> s</span>
+      <button id="runSit">Run</button>
+    </div>
+    <div id="sitStatus" class="small"></div>
+    <div id="sitOut"></div>
+  </div>
+
+  <div class="card">
+    <h2>4 · Mix log</h2>
+    <p class="small">Save each check to track your mixes over time. Export the log to your Slack DM and say "pull my mix log" on the laptop for a progress breakdown.</p>
+    <div id="logOut"></div>
+    <div class="row"><button id="exportLog">Export log</button><button id="clearLog">Clear log</button></div>
+  </div>
+</main>
+<div id="toast"></div>
+<script>
+"use strict";
+// ---------- dsp (pure functions; tested in node by tools/test_dsp.js) ----------
+// Beat analysis: tempo, beat phase, downbeat, key, per-bar energy.
+// Voice analysis: syllable nuclei, stress, held notes, binning into bars.
+const DSP = (() => {
+  function mono(channels) {
+    const n = channels[0].length, out = new Float32Array(n);
+    for (const ch of channels) for (let i = 0; i < n; i++) out[i] += ch[i] / channels.length;
+    return out;
+  }
+  function decimate(x, sr, target) {   // anti-alias low-pass (2 biquads), then boxcar + integer decimation
+    const f = Math.max(1, Math.round(sr / target));
+    if (f > 1) { const fc = 0.42 * sr / f; x = biquad(biquad(x, sr, "lp", fc), sr, "lp", fc); }
+    const n = Math.floor(x.length / f), y = new Float32Array(n);
+    for (let i = 0; i < n; i++) { let s = 0; for (let k = 0; k < f; k++) s += x[i * f + k]; y[i] = s / f; }
+    return { x: y, sr: sr / f };
+  }
+  const fftCache = new Map();
+  function fftSetup(n) {
+    if (fftCache.has(n)) return fftCache.get(n);
+    const rev = new Uint32Array(n), bits = Math.log2(n);
+    for (let i = 0; i < n; i++) { let r = 0; for (let b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b); rev[i] = r; }
+    const cos = new Float32Array(n / 2), sin = new Float32Array(n / 2), win = new Float32Array(n);
+    for (let i = 0; i < n / 2; i++) { cos[i] = Math.cos(2 * Math.PI * i / n); sin[i] = -Math.sin(2 * Math.PI * i / n); }
+    for (let i = 0; i < n; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / n);
+    const s = { rev, cos, sin, win }; fftCache.set(n, s); return s;
+  }
+  function fftMag(frame, n, out) {   // magnitude spectrum of a Hann-windowed frame (bins 0..n/2)
+    const { rev, cos, sin, win } = fftSetup(n), re = new Float32Array(n), im = new Float32Array(n);
+    for (let i = 0; i < n; i++) re[rev[i]] = (frame[i] || 0) * win[i];
+    for (let size = 2; size <= n; size <<= 1) {
+      const half = size >> 1, step = n / size;
+      for (let i = 0; i < n; i += size) for (let j = 0; j < half; j++) {
+        const k = j * step, tr = re[i + j + half] * cos[k] - im[i + j + half] * sin[k], ti = re[i + j + half] * sin[k] + im[i + j + half] * cos[k];
+        re[i + j + half] = re[i + j] - tr; im[i + j + half] = im[i + j] - ti; re[i + j] += tr; im[i + j] += ti;
+      }
+    }
+    for (let i = 0; i <= n / 2; i++) out[i] = Math.hypot(re[i], im[i]);
+    return out;
+  }
+  // Onset envelopes (spectral flux, all bins and low bins for kicks) + chroma, from the first maxSec seconds
+  function spectra(x, sr, maxSec = 90) {
+    const n = 1024, hop = 256, len = Math.min(x.length, Math.floor(maxSec * sr)), frames = Math.max(0, Math.floor((len - n) / hop));
+    const flux = new Float32Array(frames), low = new Float32Array(frames), chroma = new Float64Array(12);
+    let prev = new Float32Array(n / 2 + 1), cur = new Float32Array(n / 2 + 1);
+    const binHz = sr / n, lowBins = Math.max(2, Math.round(150 / binHz));
+    const pc = new Int8Array(n / 2 + 1).fill(-1);
+    for (let b = 1; b <= n / 2; b++) { const f = b * binHz; if (f >= 55 && f <= 2000) pc[b] = ((Math.round(12 * Math.log2(f / 440)) % 12) + 12 + 9) % 12; }
+    const frame = new Float32Array(n);
+    for (let t = 0; t < frames; t++) {
+      frame.set(x.subarray(t * hop, t * hop + n));
+      fftMag(frame, n, cur);
+      let s = 0, sl = 0;
+      for (let b = 1; b <= n / 2; b++) {
+        const d = Math.log1p(100 * cur[b]) - Math.log1p(100 * prev[b]);
+        if (d > 0) { s += d; if (b <= lowBins) sl += d; }
+      }
+      flux[t] = s; low[t] = sl;
+      const tmp = prev; prev = cur; cur = tmp;
+    }
+    return { flux, low, chroma, frameRate: sr / hop, frameDelay: n / 2 / sr };   // frame t is centered at t*hop + n/2
+  }
+  // Chroma (energy per pitch class) with a long FFT so low notes resolve to the right semitone
+  function chromaOf(x, sr, maxSec = 60) {
+    const n = 4096, hop = 2048, len = Math.min(x.length, Math.floor(maxSec * sr)), frames = Math.max(0, Math.floor((len - n) / hop));
+    const chroma = new Float64Array(12), mag = new Float32Array(n / 2 + 1), frame = new Float32Array(n), binHz = sr / n;
+    const pc = new Int8Array(n / 2 + 1).fill(-1);
+    for (let b = 1; b <= n / 2; b++) { const f = b * binHz; if (f >= 65 && f <= 2100) pc[b] = ((Math.round(12 * Math.log2(f / 440)) % 12) + 12 + 9) % 12; }
+    for (let t = 0; t < frames; t++) {
+      frame.set(x.subarray(t * hop, t * hop + n)); fftMag(frame, n, mag);
+      // keep only tonal peaks: a bin counts if it stands out from its +-12-bin neighborhood (drums are broadband)
+      let acc = 0; const W = 12;
+      for (let b = 1; b <= Math.min(W, n / 2); b++) acc += mag[b];
+      for (let b = 1; b <= n / 2; b++) {
+        if (b + W <= n / 2) acc += mag[b + W];
+        if (b - W - 1 >= 1) acc -= mag[b - W - 1];
+        const cnt = Math.min(n / 2, b + W) - Math.max(1, b - W) + 1, floor = acc / cnt;
+        if (pc[b] >= 0 && mag[b] > 2 * floor && mag[b] >= mag[b - 1] && mag[b] >= (mag[b + 1] || 0)) {
+          const r = mag[b] - 2 * floor; chroma[pc[b]] += r * r;
+        }
+      }
+    }
+    return chroma;
+  }
+  function normalizeEnv(env, fr) {   // subtract a moving average (~0.4 s), half-wave rectify
+    const w = Math.max(1, Math.round(0.4 * fr)), out = new Float32Array(env.length);
+    let acc = 0;
+    for (let i = 0; i < env.length; i++) {
+      acc += env[i]; if (i >= w) acc -= env[i - w];
+      out[i] = Math.max(0, env[i] - acc / Math.min(i + 1, w));
+    }
+    return out;
+  }
+  function tempo(env, fr, prefer = 80) {
+    const e = normalizeEnv(env, fr), minLag = Math.floor(60 * fr / 200), maxLag = Math.ceil(60 * fr / 50);
+    const ac = new Float64Array(maxLag * 2 + 2);
+    for (let lag = minLag; lag <= Math.min(maxLag * 2, e.length - 1); lag++) {
+      let s = 0; for (let i = lag; i < e.length; i++) s += e[i] * e[i - lag]; ac[lag] = s / (e.length - lag);
+    }
+    let best = -1, bestLag = minLag;
+    for (let lag = minLag; lag <= maxLag; lag++) {
+      const bpm = 60 * fr / lag, prior = Math.exp(-0.5 * Math.pow(Math.log2(bpm / prefer) / 0.9, 2));
+      const score = (ac[lag] + 0.5 * (ac[2 * lag] || 0)) * prior;
+      if (score > best) { best = score; bestLag = lag; }
+    }
+    const a = ac[bestLag - 1] || 0, b = ac[bestLag], c = ac[bestLag + 1] || 0, den = a - 2 * b + c;
+    const lag = bestLag + (den !== 0 ? 0.5 * (a - c) / den : 0);
+    let bpm = 60 * fr / lag;
+    if (bpm > 125) bpm /= 2; else if (bpm < 55) bpm *= 2;
+    return Math.round(bpm * 10) / 10;
+  }
+  function interp(e, pos) { const i = Math.floor(pos), f = pos - i; return (e[i] || 0) * (1 - f) + (e[i + 1] || 0) * f; }
+  // Beat phase, downbeat (the beat with the most kick energy), and where bar 1 starts (seconds)
+  function grid(flux, low, fr, bpm, duration, delay = 0) {
+    const e = normalizeEnv(flux, fr), period = 60 * fr / bpm;
+    let best = -1, phase = 0;
+    for (let p = 0; p < period; p += 0.5) {
+      let s = 0; for (let t = p; t < e.length; t += period) s += interp(e, t);
+      if (s > best) { best = s; phase = p; }
+    }
+    // downbeat: the beat with the most kick energy plus the most "new sound" energy (crashes, chord changes)
+    const l = normalizeEnv(low, fr), kick = [0, 0, 0, 0], all = [0, 0, 0, 0];
+    for (let k = 0, t = phase; t < l.length; k++, t += period) { kick[k % 4] += interp(l, t); all[k % 4] += interp(e, t); }
+    const mk = Math.max(...kick) || 1, ma = Math.max(...all) || 1;
+    const score = kick.map((v, j) => v / mk + all[j] / ma);
+    const down = score.indexOf(Math.max(...score));
+    const beatSec = 60 / bpm, barLen = 4 * beatSec;
+    let first = (phase + down * period) / fr + delay;
+    first -= Math.floor(first / barLen) * barLen;   // earliest bar line at or after 0 s
+    const bars = Math.max(1, Math.floor((duration - first) / barLen + 0.25));
+    return { firstBarStart: first, barLen, bars };
+  }
+  const MAJ = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+  const MIN = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+  const NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+  function key(chroma) {
+    const corr = (prof, r) => {
+      let mx = 0, my = 0; for (let i = 0; i < 12; i++) { mx += chroma[i]; my += prof[i]; } mx /= 12; my /= 12;
+      let sxy = 0, sxx = 0, syy = 0;
+      for (let i = 0; i < 12; i++) { const a = chroma[(i + r) % 12] - mx, b = prof[i] - my; sxy += a * b; sxx += a * a; syy += b * b; }
+      return sxy / Math.sqrt(sxx * syy || 1);
+    };
+    const all = [];
+    for (let r = 0; r < 12; r++) { all.push({ name: NAMES[r] + " major", c: corr(MAJ, r) }); all.push({ name: NAMES[r] + " minor", c: corr(MIN, r) }); }
+    all.sort((a, b) => b.c - a.c);
+    const r = NAMES.indexOf(all[0].name.split(" ")[0]), minor = all[0].name.endsWith("minor");
+    const relative = minor ? NAMES[(r + 3) % 12] + " major" : NAMES[(r + 9) % 12] + " minor";
+    return { name: all[0].name, relative, sure: all[0].c - all[1].c > 0.05 && all[0].c > 0.5 };
+  }
+  function barEnergy(x, sr, g) {
+    const out = [];
+    for (let b = 0; b < g.bars; b++) {
+      const s = Math.floor((g.firstBarStart + b * g.barLen) * sr), e = Math.min(x.length, Math.floor(s + g.barLen * sr));
+      let acc = 0; for (let i = s; i < e; i++) acc += x[i] * x[i];
+      out.push(Math.round(10 * Math.log10(acc / Math.max(1, e - s) + 1e-10) * 10) / 10);
+    }
+    return out;
+  }
+  function analyzeBeat(channels, sampleRate, duration) {
+    const d = decimate(mono(channels), sampleRate, 11025);
+    const sp = spectra(d.x, d.sr);
+    const bpm = tempo(sp.flux, sp.frameRate);
+    const g = grid(sp.flux, sp.low, sp.frameRate, bpm, duration, sp.frameDelay);
+    const energy = barEnergy(d.x, d.sr, g);
+    return { bpm, ...g, key: key(chromaOf(d.x, d.sr)), energy };
+  }
+
+  // ---- voice ----
+  function biquad(x, sr, type, f0, q = 0.707) {   // RBJ cookbook
+    const w = 2 * Math.PI * f0 / sr, cw = Math.cos(w), al = Math.sin(w) / (2 * q);
+    let b0, b1, b2;
+    if (type === "lp") { b0 = (1 - cw) / 2; b1 = 1 - cw; b2 = (1 - cw) / 2; } else { b0 = (1 + cw) / 2; b1 = -(1 + cw); b2 = (1 + cw) / 2; }
+    const a0 = 1 + al, a1 = -2 * cw, a2 = 1 - al, y = new Float32Array(x.length);
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (let i = 0; i < x.length; i++) {
+      const v = (b0 * x[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2) / a0;
+      x2 = x1; x1 = x[i]; y2 = y1; y1 = v; y[i] = v;
+    }
+    return y;
+  }
+  // Syllable nuclei: peaks in the voice-band loudness, at least 3 dB above the dip before them
+  function syllables(x, sr) {
+    const d = decimate(x, sr, 11025);
+    const v = biquad(biquad(d.x, d.sr, "hp", 250), d.sr, "lp", 2500);
+    const hop = Math.round(0.005 * d.sr), win = Math.round(0.02 * d.sr), n = Math.max(0, Math.floor((v.length - win) / hop));
+    const db = new Float32Array(n);
+    for (let i = 0; i < n; i++) { let s = 0; for (let k = 0; k < win; k++) { const a = v[i * hop + k]; s += a * a; } db[i] = 10 * Math.log10(s / win + 1e-12); }
+    const sm = new Float32Array(n);
+    for (let i = 0; i < n; i++) { let s = 0, c = 0; for (let k = -3; k <= 3; k++) if (db[i + k] !== undefined) { s += db[i + k]; c++; } sm[i] = s / c; }
+    const sorted = Array.from(sm).sort((a, b) => a - b);
+    if (!sorted.length) return [];
+    const floor = sorted[Math.floor(sorted.length * 0.1)], top = sorted[Math.floor(sorted.length * 0.995)];
+    const thr = floor + 0.4 * (top - floor), dt = hop / d.sr, minGap = Math.round(0.08 / dt);
+    const peaks = [];
+    let dip = Infinity;
+    for (let i = 1; i < n - 1; i++) {
+      dip = Math.min(dip, sm[i]);
+      if (sm[i] >= sm[i - 1] && sm[i] > sm[i + 1] && sm[i] > thr) {
+        const last = peaks[peaks.length - 1];
+        if (last && (i - last.i < minGap || Math.min(sm[i], last.db) - dip < 3)) { if (sm[i] > last.db) { last.i = i; last.db = sm[i]; } }
+        else peaks.push({ i, db: sm[i] });
+        dip = Infinity;
+      }
+    }
+    // time = the syllable's onset (walk back from the peak to 6 dB below it), duration = onset until 10 dB below the peak
+    const onsets = peaks.map((p, k) => {
+      const lim = k > 0 ? peaks[k - 1].i : 0;
+      let a = p.i; while (a > lim && sm[a - 1] > p.db - 6) a--;
+      return a;
+    });
+    return peaks.map((p, k) => {
+      const stop = k + 1 < peaks.length ? onsets[k + 1] : n;
+      let j = p.i; while (j < stop && sm[j] > p.db - 10) j++;
+      return { t: onsets[k] * dt, db: p.db, dur: (j - onsets[k]) * dt };
+    });
+  }
+  // Put syllables into bars. t0 = time of the first bar line in the take's clock, barLen in seconds.
+  function binBars(syl, t0, barLen, nBars) {
+    const beat = barLen / 4, bars = Array.from({ length: nBars }, () => []);
+    const tol = 0.12 * beat;   // landing slightly early on a bar line still counts for that bar
+    const idx = syl.map(s => Math.floor((s.t - t0 + tol) / barLen));
+    // pickup rule: a phrase that starts in the last half beat of a bar and continues into the next belongs to the next bar
+    for (let k = 0; k < syl.length; k++) {
+      const startsPhrase = k === 0 || syl[k].t - syl[k - 1].t > 0.75 * beat;
+      if (!startsPhrase) continue;
+      let j = k; while (j + 1 < syl.length && syl[j + 1].t - syl[j].t <= 0.75 * beat && idx[j + 1] === idx[k]) j++;
+      const nextInNext = j + 1 < syl.length && idx[j + 1] === idx[k] + 1 && syl[j + 1].t - syl[j].t <= 0.75 * beat;
+      const barEnd = t0 + (idx[k] + 1) * barLen - tol;
+      if (nextInNext && barEnd - syl[k].t <= beat / 2) for (let m = k; m <= j; m++) idx[m]++;
+    }
+    syl.forEach((s, k) => { if (idx[k] >= 0 && idx[k] < nBars) bars[idx[k]].push(s); });
+    return bars.map(b => {
+      if (!b.length) return [];
+      const med = b.map(s => s.db).sort((a, c) => a - c)[Math.floor((b.length - 1) / 2)];
+      const loud = b.reduce((m, s) => (s.db > m.db ? s : m), b[0]);
+      return b.map(s => (s === loud || s.db >= med + 2 || s.dur >= 0.6 * beat ? "DA" : "da") + (s.dur >= beat ? "~" : ""));
+    });
+  }
+  return { mono, decimate, fftMag, spectra, tempo, grid, key, barEnergy, analyzeBeat, biquad, syllables, binBars };
+})();
+// ---------- end dsp ----------
+
+// ---------- Mix Check core (pure functions; tested in node by tools/test_mixcheck.js) ----------
+// Loudness per ITU-R BS.1770 / EBU R128 (K-weighting, gating), band balance, low-end mono check,
+// and the vocal sit check (vocal stem vs instrumental stem, bar by bar).
+const MC = (() => {
+  // ---- filters ----
+  function biquadRun(x, b0, b1, b2, a1, a2) {
+    const y = new Float32Array(x.length); let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (let i = 0; i < x.length; i++) { const v = b0 * x[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x[i]; y2 = y1; y1 = v; y[i] = v; }
+    return y;
+  }
+  function kWeight(x, fs) {   // libebur128's sample-rate-independent K-weighting design
+    let f0 = 1681.974450955533, G = 3.999843853973347, Q = 0.7071752369554196;
+    let K = Math.tan(Math.PI * f0 / fs); const Vh = Math.pow(10, G / 20), Vb = Math.pow(Vh, 0.4996667741545416);
+    let a0 = 1 + K / Q + K * K;
+    const s1 = biquadRun(x, (Vh + Vb * K / Q + K * K) / a0, 2 * (K * K - Vh) / a0, (Vh - Vb * K / Q + K * K) / a0, 2 * (K * K - 1) / a0, (1 - K / Q + K * K) / a0);
+    f0 = 38.13547087602444; Q = 0.5003270373238773; K = Math.tan(Math.PI * f0 / fs); a0 = 1 + K / Q + K * K;
+    return biquadRun(s1, 1, -2, 1, 2 * (K * K - 1) / a0, (1 - K / Q + K * K) / a0);
+  }
+  function lowpass(x, fs, f0, q = 0.707) {
+    const w = 2 * Math.PI * f0 / fs, cw = Math.cos(w), al = Math.sin(w) / (2 * q), a0 = 1 + al;
+    return biquadRun(x, (1 - cw) / 2 / a0, (1 - cw) / a0, (1 - cw) / 2 / a0, -2 * cw / a0, (1 - al) / a0);
+  }
+  const db = p => 10 * Math.log10(p + 1e-20);
+  // ---- loudness ----
+  function loudness(channels, fs) {
+    const kw = channels.map(c => kWeight(c, fs)), n = kw[0].length;
+    const blockMs = (start, len) => { let z = 0; for (const c of kw) { let s = 0; for (let i = start; i < start + len; i++) s += c[i] * c[i]; z += s / len; } return z; };
+    const B = Math.round(0.4 * fs), step = Math.round(0.1 * fs), blocks = [];
+    for (let s = 0; s + B <= n; s += step) blocks.push(blockMs(s, B));
+    const L = z => -0.691 + db(z);
+    const abs = blocks.filter(z => L(z) > -70);
+    const integrated = !abs.length ? -Infinity : (() => {
+      const rel = L(abs.reduce((a, z) => a + z, 0) / abs.length) - 10, pass = abs.filter(z => L(z) > rel);
+      return L(pass.reduce((a, z) => a + z, 0) / pass.length);
+    })();
+    // short-term (3 s, 1 s hop) and loudness range (EBU Tech 3342)
+    const S = Math.round(3 * fs), hop = Math.round(1 * fs), st = [];
+    for (let s = 0; s + S <= n; s += hop) st.push(L(blockMs(s, S)));
+    const stAbs = st.filter(v => v > -70), stMean = stAbs.length ? L(stAbs.map(v => Math.pow(10, (v + 0.691) / 10)).reduce((a, b) => a + b, 0) / stAbs.length) : -Infinity;
+    const stG = stAbs.filter(v => v > stMean - 20).sort((a, b) => a - b);
+    const pct = p => stG.length ? stG[Math.min(stG.length - 1, Math.floor(p * (stG.length - 1)))] : 0;
+    return { integrated, lra: stG.length ? pct(0.95) - pct(0.10) : 0, shortTermMax: st.length ? Math.max(...st) : -Infinity };
+  }
+  function truePeak(channels) {   // 4x Catmull-Rom interpolation between samples (an estimate of inter-sample peaks)
+    let m = 0;
+    for (const x of channels) for (let i = 1; i < x.length - 2; i++) {
+      const p0 = x[i - 1], p1 = x[i], p2 = x[i + 1], p3 = x[i + 2];
+      m = Math.max(m, Math.abs(p1));
+      for (const t of [0.25, 0.5, 0.75]) {
+        const v = 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
+        if (Math.abs(v) > m) m = Math.abs(v);
+      }
+    }
+    return 20 * Math.log10(m + 1e-12);
+  }
+  // ---- spectrum: band balance ----
+  const fftCache = new Map();
+  function fftMag2(frame, n, out) {
+    if (!fftCache.has(n)) {
+      const rev = new Uint32Array(n), bits = Math.log2(n);
+      for (let i = 0; i < n; i++) { let r = 0; for (let b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b); rev[i] = r; }
+      const cos = new Float64Array(n / 2), sin = new Float64Array(n / 2), win = new Float64Array(n);
+      for (let i = 0; i < n / 2; i++) { cos[i] = Math.cos(2 * Math.PI * i / n); sin[i] = -Math.sin(2 * Math.PI * i / n); }
+      for (let i = 0; i < n; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / n);
+      fftCache.set(n, { rev, cos, sin, win });
+    }
+    const { rev, cos, sin, win } = fftCache.get(n), re = new Float64Array(n), im = new Float64Array(n);
+    for (let i = 0; i < n; i++) re[rev[i]] = (frame[i] || 0) * win[i];
+    for (let size = 2; size <= n; size <<= 1) {
+      const half = size >> 1, step = n / size;
+      for (let i = 0; i < n; i += size) for (let j = 0; j < half; j++) {
+        const k = j * step, a = i + j + half, tr = re[a] * cos[k] - im[a] * sin[k], ti = re[a] * sin[k] + im[a] * cos[k];
+        re[a] = re[i + j] - tr; im[a] = im[i + j] - ti; re[i + j] += tr; im[i + j] += ti;
+      }
+    }
+    for (let i = 0; i <= n / 2; i++) out[i] = re[i] * re[i] + im[i] * im[i];
+  }
+  const BANDS = [
+    { k: "sub", name: "Sub (20-60 Hz)", lo: 20, hi: 60 },
+    { k: "low", name: "Low (60-120 Hz)", lo: 60, hi: 120 },
+    { k: "body", name: "Body (120-250 Hz)", lo: 120, hi: 250 },
+    { k: "lowmid", name: "Low-mids (250-500 Hz)", lo: 250, hi: 500 },
+    { k: "mid", name: "Mids (500 Hz-2 kHz)", lo: 500, hi: 2000 },
+    { k: "presence", name: "Presence (2-5 kHz)", lo: 2000, hi: 5000 },
+    { k: "brilliance", name: "Brilliance (5-10 kHz)", lo: 5000, hi: 10000 },
+    { k: "air", name: "Air (10-20 kHz)", lo: 10000, hi: 20000 },
+  ];
+  // Each band's share of the total energy, in dB (so it doesn't depend on how loud the file is)
+  function bandProfile(x, fs, start = 0, end = x.length) {
+    const n = fs > 30000 ? 8192 : 4096, hop = n / 2, acc = new Float64Array(n / 2 + 1), mag = new Float64Array(n / 2 + 1), frame = new Float64Array(n);
+    for (let s = start; s + n <= end; s += hop) { for (let i = 0; i < n; i++) frame[i] = x[s + i]; fftMag2(frame, n, mag); for (let b = 0; b <= n / 2; b++) acc[b] += mag[b]; }
+    const binHz = fs / n, bands = {}; let total = 0;
+    for (const B of BANDS) { let s = 0; for (let b = Math.ceil(B.lo / binHz); b <= Math.min(n / 2, Math.floor(B.hi / binHz)); b++) s += acc[b]; bands[B.k] = s; total += s; }
+    for (const B of BANDS) bands[B.k] = db(bands[B.k] / (total || 1));
+    return bands;
+  }
+  function monoLow(L, R, fs) {   // side vs mid energy below ~120 Hz, in dB (lower = more mono)
+    const m = new Float32Array(L.length), s = new Float32Array(L.length);
+    for (let i = 0; i < L.length; i++) { m[i] = (L[i] + R[i]) / 2; s[i] = (L[i] - R[i]) / 2; }
+    const lm = lowpass(lowpass(m, fs, 120), fs, 120), ls = lowpass(lowpass(s, fs, 120), fs, 120);
+    let em = 0, es = 0; for (let i = 0; i < lm.length; i++) { em += lm[i] * lm[i]; es += ls[i] * ls[i]; }
+    return db(es) - db(em);
+  }
+  function analyzeMix(channels, fs) {
+    const mid = channels.length > 1 ? channels[0].map((v, i) => (v + channels[1][i]) / 2) : channels[0];
+    const ld = loudness(channels, fs), tp = truePeak(channels);
+    return { lufs: ld.integrated, lra: ld.lra, truePeak: tp, plr: tp - ld.integrated, bands: bandProfile(mid, fs), monoLow: channels.length > 1 ? monoLow(channels[0], channels[1], fs) : -99, seconds: channels[0].length / fs };
+  }
+  function averageRefs(refs) {
+    const avg = k => refs.reduce((a, r) => a + r[k], 0) / refs.length, bands = {};
+    for (const B of BANDS) bands[B.k] = refs.reduce((a, r) => a + r.bands[B.k], 0) / refs.length;
+    return { lufs: avg("lufs"), lra: avg("lra"), truePeak: avg("truePeak"), plr: avg("plr"), bands, monoLow: Math.max(...refs.map(r => r.monoLow)) };
+  }
+  // ---- plain-English report ----
+  const ADVICE = {
+    sub: ["Less sub weight than your refs: raise the sub/808 1-2 dB, check the 808 is tuned to the key, and check SoundID is on (the DT 770 hides missing sub).", "More sub than your refs: lower the sub 1-2 dB or shorten long 808 tails; it eats headroom and loudness."],
+    low: ["Kick and bass fundamentals are light: bring up the kick's thump or the bass 1 dB, or sidechain less.", "60-120 Hz is heavy: kick and bass are stacking. Duck the bass under the kick or cut 1-2 dB around 80-100 Hz on one of them."],
+    body: ["The warm body you like is missing: raise the bass mid layer or the keys' left hand, ease high-pass filters on keys, pads and vocal (stay under ~100 Hz on the vocal), or add +1-2 dB at 150-250 Hz on the vocal.", "Too much 120-250 Hz: it can feel thick or slow. Cut 1-2 dB on whichever part is loudest there (often pads or the bass mid layer)."],
+    lowmid: ["Low-mids are lean: the mix may feel cold or thin. Leave more 250-500 Hz in the keys or vocal.", "Low-mids are heavy, which sounds muddy or boxy: cut 1-2 dB around 300 Hz on keys/pads, and check the vocal for boxiness (250-400 Hz)."],
+    mid: ["Mids are scooped: vocals and keys can sound distant. Ease mid cuts on the vocal.", "Mids are forward, which sounds honky or nasal: cut 1 dB around 800 Hz-1.2 kHz on the vocal or the keys."],
+    presence: ["Presence is low: the vocal may lack clarity. Lift the vocal 1 dB at 3-4 kHz, or carve the beat there under the vocal instead (Neutron Unmask).", "Presence is hot, which sounds harsh and is where the vocal and beat fight: dip the beat 1-3 dB at 2-4 kHz under the vocal, and check the vocal isn't brightened too much."],
+    brilliance: ["5-10 kHz is low: S's and cymbals are tame, maybe too tame. If you de-ess hard, check SoundID is on; the DT 770's treble peak makes S's sound worse than they are.", "5-10 kHz is hot: S's or hi-hats may be sharp. More de-essing on the vocal, or tame the hats 1-2 dB."],
+    air: ["Little air: add a gentle +1 dB shelf at 10-12 kHz on the vocal or the mix bus if it sounds dull.", "Lots of air: can sound brittle on earbuds. Ease the high shelf."],
+  };
+  function report(mix, ref) {
+    const notes = [], rows = [];
+    for (const B of BANDS) {
+      const d = mix.bands[B.k] - ref.bands[B.k];
+      rows.push({ band: B.name, diff: d });
+      if (Math.abs(d) >= 1.5) notes.push({ weight: Math.abs(d), text: B.name + ": " + (d > 0 ? "+" : "") + d.toFixed(1) + " dB vs refs. " + ADVICE[B.k][d < 0 ? 0 : 1] + (Math.abs(d) >= 3 ? " (big gap)" : "") });
+    }
+    const dl = mix.lufs - ref.lufs;
+    if (Math.abs(dl) >= 1.5) notes.push({ weight: Math.abs(dl) / 2, text: "Loudness: " + mix.lufs.toFixed(1) + " LUFS vs refs " + ref.lufs.toFixed(1) + ". " + (dl < 0 ? "Quieter than your refs; fine for streaming (they normalize), but raise the limiter in Ozone if you want to match." : "Louder than your refs: you're likely losing punch. Back the limiter off.") });
+    if (mix.truePeak > -1) notes.push({ weight: 2, text: "Peaks reach " + mix.truePeak.toFixed(1) + " dBTP. Set the limiter's ceiling to -1.0 dBTP so streaming conversions don't distort." });
+    if (mix.plr < ref.plr - 2) notes.push({ weight: 1.5, text: "Less punch than your refs (peak-to-loudness " + mix.plr.toFixed(1) + " vs " + ref.plr.toFixed(1) + " dB): the mix is squashed. Less limiting or mix-bus compression." });
+    if (mix.monoLow > -12) notes.push({ weight: 2, text: "The low end is wide (side vs mid below 120 Hz: " + mix.monoLow.toFixed(1) + " dB). Make it mono below ~120 Hz (bass and kick centered, no wideners on the 808)." });
+    notes.sort((a, b) => b.weight - a.weight);
+    return { rows, notes: notes.map(n => n.text) };
+  }
+
+  // ---- vocal sit check: vocal stem vs instrumental stem, bar by bar ----
+  function sitCheck(vocal, inst, fs, bpm, firstBar = 0) {
+    const kv = kWeight(vocal, fs), ki = kWeight(inst, fs), barLen = 240 / bpm, N = Math.min(kv.length, ki.length);
+    const bars = [];
+    for (let b = 0; firstBar + b * barLen < N / fs - barLen * 0.5; b++) {
+      const s = Math.floor((firstBar + b * barLen) * fs), e = Math.min(N, Math.floor(s + barLen * fs));
+      let ev = 0, ei = 0; for (let i = s; i < e; i++) { ev += kv[i] * kv[i]; ei += ki[i] * ki[i]; }
+      const lv = -0.691 + db(ev / (e - s)), li = -0.691 + db(ei / (e - s));
+      const pv = bandEnergy(vocal, fs, s, e, 2000, 5000), pi = bandEnergy(inst, fs, s, e, 2000, 5000);
+      bars.push({ bar: b + 1, t: firstBar + b * barLen, vocal: lv, inst: li, offset: lv - li, crowd: pi - pv });
+    }
+    const loudest = Math.max(...bars.map(b => b.vocal));
+    const active = bars.filter(b => b.vocal > loudest - 20 && b.vocal > -60);
+    if (!active.length) return { bars, active: [], median: null, rides: [], crowded: [] };
+    const med = arr => { const s = [...arr].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
+    const median = med(active.map(b => b.offset)), crowdMed = med(active.map(b => b.crowd));
+    const vocMed = med(active.map(b => b.vocal)), instMed = med(active.map(b => b.inst));
+    // cause: did the vocal move, or did the beat get louder/quieter around it?
+    const rides = active.filter(b => Math.abs(b.offset - median) >= 2).map(b => ({ ...b, change: median - b.offset,
+      cause: Math.abs(b.inst - instMed) > Math.abs(b.vocal - vocMed) ? "beat" : "vocal" }));
+    const crowded = active.filter(b => b.crowd - crowdMed >= 3);
+    return { bars, active, median, rides, crowded };
+  }
+  function bandEnergy(x, fs, s, e, lo, hi) {
+    const n = 4096, mag = new Float64Array(n / 2 + 1), frame = new Float64Array(n), binHz = fs / n; let acc = 0;
+    for (let p = s; p + n <= e; p += n) { for (let i = 0; i < n; i++) frame[i] = x[p + i]; fftMag2(frame, n, mag); for (let b = Math.ceil(lo / binHz); b <= Math.floor(hi / binHz); b++) acc += mag[b]; }
+    return db(acc);
+  }
+  const mmss = t => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
+  return { loudness, truePeak, bandProfile, analyzeMix, averageRefs, report, sitCheck, BANDS, mmss, kWeight };
+})();
+// ---------- end Mix Check core ----------
+
+const $ = id => document.getElementById(id);
+const KEY = "mixCheck.v1";
+let store = { refs: [], log: [] };
+try { store = Object.assign(store, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) { /* fresh */ }
+const persist = () => localStorage.setItem(KEY, JSON.stringify(store));
+function toast(m) { const t = $("toast"); t.textContent = m; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 1800); }
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+const f1 = v => (Number.isFinite(v) ? v.toFixed(1) : "–");
+const fw = v => (v < -60 ? "mono" : f1(v));   // low-end width: anything under -60 dB is effectively mono
+let AC = null;
+function decode(file) {
+  if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
+  return file.arrayBuffer().then(b => new Promise((res, rej) => AC.decodeAudioData(b, res, rej)));
+}
+const chans = buf => Array.from({ length: Math.min(2, buf.numberOfChannels) }, (_, c) => buf.getChannelData(c));
+const later = () => new Promise(r => setTimeout(r, 30));
+
+// ---- references ----
+function renderRefs() {
+  const box = $("refList");
+  if (!store.refs.length) { box.replaceChildren(el("p", "small", "No references yet. Add 1-5 songs whose sound you want (e.g. one Russ song and \"Churchill Downs\").")); return; }
+  const t = el("table"), h = el("tr"); ["Reference", "LUFS", "Peak", "Punch (PLR)", ""].forEach(x => h.appendChild(el("th", "", x))); t.appendChild(h);
+  store.refs.forEach((r, i) => {
+    const tr = el("tr"), del = el("button", "", "Remove");
+    del.addEventListener("click", () => { store.refs.splice(i, 1); persist(); renderRefs(); });
+    tr.append(el("td", "", r.name), el("td", "", f1(r.lufs)), el("td", "", f1(r.truePeak)), el("td", "", f1(r.plr)), el("td", "", "")); tr.lastChild.appendChild(del); t.appendChild(tr);
+  });
+  box.replaceChildren(t);
+}
+$("refFile").addEventListener("change", async e => {
+  const files = [...e.target.files]; e.target.value = "";
+  for (const f of files) {
+    $("refStatus").textContent = "Analyzing " + f.name + "…"; await later();
+    try { const buf = await decode(f); const a = MC.analyzeMix(chans(buf), buf.sampleRate); store.refs.push({ name: f.name.replace(/\.[^.]+$/, ""), ...a }); persist(); renderRefs(); }
+    catch (err) { toast("Couldn't read " + f.name); }
+  }
+  $("refStatus").textContent = "";
+});
+
+// ---- mix check ----
+let lastMix = null;
+function bandBar(d) {
+  const w = Math.min(100, Math.abs(d) * 16), s = el("span", "bar"); s.style.width = w + "px";
+  s.style.background = Math.abs(d) < 1.5 ? "var(--ok)" : d > 0 ? "var(--warn)" : "var(--accent)"; return s;
+}
+function renderMix(name, a) {
+  const out = $("mixOut"), frag = document.createDocumentFragment();
+  if (!store.refs.length) { frag.appendChild(el("p", "badc", "Add at least one reference first (section 1). Mix Check compares against your references.")); }
+  const ref = store.refs.length ? MC.averageRefs(store.refs) : null;
+  const lt = el("table"), lh = el("tr"); ["", "Your mix", "Refs avg", "Target"].forEach(x => lh.appendChild(el("th", "", x))); lt.appendChild(lh);
+  [["Loudness (LUFS)", a.lufs, ref && ref.lufs, "-10 to -8 for rap"], ["True peak (dBTP)", a.truePeak, ref && ref.truePeak, "-1.0 or lower"],
+   ["Punch: peak-to-loudness (dB)", a.plr, ref && ref.plr, "near your refs"], ["Loudness range (LU)", a.lra, ref && ref.lra, "near your refs"],
+   ["Low-end width (side vs mid, dB)", a.monoLow, ref && ref.monoLow, "below -12 (mono)", fw]].forEach(([k, v, r, t, f = f1]) => {
+    const tr = el("tr"); tr.append(el("td", "", k), el("td", "", f(v)), el("td", "", r == null ? "–" : f(r)), el("td", "small", t)); lt.appendChild(tr); });
+  frag.appendChild(lt);
+  if (ref) {
+    const rep = MC.report(a, ref);
+    const bt = el("table"), bh = el("tr"); ["Band", "vs refs", ""].forEach(x => bh.appendChild(el("th", "", x))); bt.appendChild(bh);
+    rep.rows.forEach(r => { const tr = el("tr"); tr.append(el("td", "", r.band), el("td", Math.abs(r.diff) < 1.5 ? "okc" : r.diff > 0 ? "pos" : "neg", (r.diff > 0 ? "+" : "") + r.diff.toFixed(1) + " dB"), el("td")); tr.lastChild.appendChild(bandBar(r.diff)); bt.appendChild(tr); });
+    frag.appendChild(el("p", "small", "Bands compare each frequency range's share of the mix, so overall loudness doesn't affect them. Green = within 1.5 dB of your refs."));
+    frag.appendChild(bt);
+    frag.appendChild(el("h2", "", rep.notes.length ? "What to try, biggest first" : "Balanced against your references"));
+    const ul = el("ol", "notes"); rep.notes.forEach(n => ul.appendChild(el("li", "", n))); frag.appendChild(ul);
+    lastMix = { name, a, rep, ref };
+    const row = el("div", "row"), ver = el("input"); ver.type = "text"; ver.placeholder = "Song name / version (e.g. Bittersweet v3)"; ver.value = name; ver.style.minWidth = "260px";
+    const save = el("button", "", "Save to mix log"), copy = el("button", "", "Copy for Claude");
+    save.addEventListener("click", () => {
+      const bands = {}; rep.rows.forEach(r => (bands[r.band] = Math.round(r.diff * 10) / 10));
+      store.log.push({ date: new Date().toISOString(), song: ver.value || name, lufs: a.lufs, truePeak: a.truePeak, plr: a.plr, monoLow: a.monoLow, bandsVsRefs: bands, notes: rep.notes.length, refs: store.refs.map(r => r.name) });
+      persist(); renderLog(); toast("Saved to your mix log");
+    });
+    copy.addEventListener("click", async () => {
+      const lines = ["Mix Check: " + (ver.value || name) + " vs my references (" + store.refs.map(r => r.name).join(", ") + ")",
+        "Loudness " + f1(a.lufs) + " LUFS (refs " + f1(ref.lufs) + "), true peak " + f1(a.truePeak) + " dBTP, punch (PLR) " + f1(a.plr) + " (refs " + f1(ref.plr) + "), low-end width " + f1(a.monoLow) + " dB",
+        "Bands vs refs: " + rep.rows.map(r => r.band + " " + (r.diff > 0 ? "+" : "") + r.diff.toFixed(1)).join("; "), "", "Notes:", ...rep.notes.map(n => "- " + n), "",
+        "I mix on DT 770 Pro with SoundID. My goals: warm natural vocal that sits in the beat, full but tasteful low end. Give me the 3 smallest moves to try first, in order, in my Logic + iZotope setup."];
+      try { await navigator.clipboard.writeText(lines.join("\n")); toast("Copied for Claude"); } catch (e) { toast("Copy failed"); }
+    });
+    row.append(ver, save, copy); frag.appendChild(row);
+  }
+  out.replaceChildren(frag);
+}
+$("mixFile").addEventListener("change", async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  $("mixStatus").textContent = "Analyzing " + f.name + "…"; await later();
+  try { const buf = await decode(f); const a = MC.analyzeMix(chans(buf), buf.sampleRate); renderMix(f.name.replace(/\.[^.]+$/, ""), a); $("mixStatus").textContent = f.name + " · " + Math.round(buf.duration) + " s"; }
+  catch (err) { $("mixStatus").textContent = ""; toast("Couldn't read " + f.name); }
+});
+
+// ---- vocal sit check ----
+const stems = { voc: null, inst: null };
+async function loadStem(which, f) {
+  $("sitStatus").textContent = "Reading " + f.name + "…"; await later();
+  try {
+    const buf = await decode(f); stems[which] = { buf, name: f.name };
+    if (which === "inst" && !$("bpm").value) {
+      $("sitStatus").textContent = "Finding the BPM…"; await later();
+      const b = DSP.analyzeBeat(chans(buf), buf.sampleRate, buf.duration); $("bpm").value = b.bpm; $("bar1").value = (Math.round(b.firstBarStart * 100) / 100).toFixed(2);
+    }
+    $("sitStatus").textContent = [stems.voc && "vocal: " + stems.voc.name, stems.inst && "instrumental: " + stems.inst.name].filter(Boolean).join(" · ");
+  } catch (err) { $("sitStatus").textContent = ""; toast("Couldn't read " + f.name); }
+}
+$("vocFile").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; if (f) loadStem("voc", f); });
+$("instFile").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; if (f) loadStem("inst", f); });
+$("runSit").addEventListener("click", async () => {
+  if (!stems.voc || !stems.inst) { toast("Load both stems first"); return; }
+  const bpm = +$("bpm").value; if (!(bpm > 40)) { toast("Set the BPM"); return; }
+  if (stems.voc.buf.sampleRate !== stems.inst.buf.sampleRate) { toast("Bounce both stems at the same sample rate"); return; }
+  $("sitStatus").textContent = "Checking bar by bar…"; await later();
+  const mono = buf => { const c = chans(buf); return c.length > 1 ? c[0].map((v, i) => (v + c[1][i]) / 2) : c[0]; };
+  const r = MC.sitCheck(mono(stems.voc.buf), mono(stems.inst.buf), stems.voc.buf.sampleRate, bpm, +$("bar1").value || 0);
+  const frag = document.createDocumentFragment();
+  if (r.median == null) { frag.appendChild(el("p", "badc", "No vocal found in the vocal stem.")); $("sitOut").replaceChildren(frag); return; }
+  frag.appendChild(el("p", "", "Your vocal sits about " + (r.median >= 0 ? "+" : "") + r.median.toFixed(1) + " dB over the beat on average, across " + r.active.length + " bars with vocals."));
+  frag.appendChild(el("h2", "", r.rides.length ? "Ride these bars" : "Nothing to ride: the vocal holds steady against the beat"));
+  if (r.rides.length) {
+    const t = el("table"), h = el("tr"); ["Bar", "Time", "Move", "Why"].forEach(x => h.appendChild(el("th", "", x))); t.appendChild(h);
+    r.rides.forEach(b => {
+      const tr = el("tr"), up = b.change > 0;
+      tr.append(el("td", "", String(b.bar)), el("td", "", MC.mmss(b.t)), el("td", up ? "neg" : "pos", (up ? "vocal up " : "vocal down ") + Math.abs(b.change).toFixed(1) + " dB"),
+        el("td", "small", b.cause === "beat" ? (up ? "The beat gets louder here. Ride the vocal up, or pull the beat back." : "The beat drops out here, so the vocal jumps out. Ride it down a little.") : (up ? "This bar's vocal is quieter than the rest. Ride it up or fix it with region gain." : "This bar's vocal is louder than the rest. Ride it down or use region gain.")));
+      t.appendChild(tr);
+    });
+    frag.appendChild(t);
+  }
+  // bars where the beat crowds 2-5 kHz, leaving out bars whose real issue is just a quiet vocal (that's a ride, not a carve)
+  const crowded = r.crowded.filter(b => !r.rides.some(x => x.bar === b.bar && x.cause === "vocal" && x.change > 0));
+  const barsText = list => (list.length === 1 ? "bar " : "bars ") + list.map(b => b.bar).join(", ");
+  if (crowded.length) frag.appendChild(el("p", "", "The beat crowds the vocal's clarity range (2-5 kHz) in " + barsText(crowded) + ". Dip the beat 1-3 dB at 2-4 kHz there (Neutron Unmask, or Multipressor keyed to the vocal) before turning the vocal up."));
+  const copy = el("button", "", "Copy ride list");
+  copy.addEventListener("click", async () => {
+    const lines = ["Vocal sit check (" + bpm + " BPM): vocal sits " + r.median.toFixed(1) + " dB over the beat on average.", ...r.rides.map(b => "Bar " + b.bar + " (" + MC.mmss(b.t) + "): vocal " + (b.change > 0 ? "up " : "down ") + Math.abs(b.change).toFixed(1) + " dB" + (b.cause === "beat" ? " (the beat changes level here)" : "")),
+      crowded.length ? "Beat crowds 2-5 kHz in " + barsText(crowded) : ""].filter(Boolean);
+    try { await navigator.clipboard.writeText(lines.join("\n")); toast("Ride list copied"); } catch (e) { toast("Copy failed"); }
+  });
+  const row = el("div", "row"); row.appendChild(copy); frag.appendChild(row);
+  $("sitOut").replaceChildren(frag); $("sitStatus").textContent = "";
+});
+
+// ---- log ----
+function renderLog() {
+  const box = $("logOut");
+  if (!store.log.length) { box.replaceChildren(el("p", "small", "Nothing saved yet.")); return; }
+  const t = el("table"), h = el("tr"); ["Date", "Song", "LUFS", "Body", "Presence", "Notes"].forEach(x => h.appendChild(el("th", "", x))); t.appendChild(h);
+  store.log.slice(-20).forEach(r => {
+    const tr = el("tr"), body = r.bandsVsRefs["Body (120-250 Hz)"], pres = r.bandsVsRefs["Presence (2-5 kHz)"];
+    tr.append(el("td", "", r.date.slice(0, 10)), el("td", "", r.song), el("td", "", f1(r.lufs)), el("td", Math.abs(body) < 1.5 ? "okc" : "badc", (body > 0 ? "+" : "") + f1(body)), el("td", Math.abs(pres) < 1.5 ? "okc" : "badc", (pres > 0 ? "+" : "") + f1(pres)), el("td", "", String(r.notes)));
+    t.appendChild(tr);
+  });
+  box.replaceChildren(t);
+}
+$("exportLog").addEventListener("click", async () => {
+  const data = { app: "mix-check", format: 1, exported: new Date().toISOString(), refs: store.refs.map(({ name, lufs, truePeak, plr, lra, monoLow, bands }) => ({ name, lufs, truePeak, plr, lra, monoLow, bands })), log: store.log };
+  const json = JSON.stringify(data, null, 1), name = "mix-check-log-" + data.exported.slice(0, 10) + ".json";
+  try { const file = new File([json], name, { type: "application/json" }); if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; } } catch (e) { if (e && e.name === "AbortError") return; }
+  const url = URL.createObjectURL(new Blob([json], { type: "application/json" })), a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+  toast("Saved " + name + ". Drop it in your Slack DM");
+});
+$("clearLog").addEventListener("click", () => { if (confirm("Clear the whole mix log? This can't be undone.")) { store.log = []; persist(); renderLog(); } });
+renderRefs(); renderLog();
+</script>
+</body>
+</html>
