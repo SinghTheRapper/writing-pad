@@ -87,6 +87,11 @@ button:disabled { opacity: .45; }
 .chip.start { outline: 2px solid var(--accent); }
 .tb { font-family: ui-monospace, Menlo, monospace; font-size: 14px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .tb .k { color: var(--muted); display: inline-block; width: 3.6em; }
+table.score { width: 100%; border-collapse: collapse; font-size: 14px; margin: 6px 0; }
+table.score th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 4px 4px; }
+table.score td { padding: 6px 4px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+table.score tr.avg td { font-weight: 700; }
+td.okc { color: var(--ok); } td.missc { color: var(--very); }
 </style>
 </head>
 <body>
@@ -99,6 +104,7 @@ button:disabled { opacity: .45; }
   <div class="row tabs">
     <button id="tWrite" class="on">Write</button>
     <button id="tFlow">Flow</button>
+    <button id="tScore">Score</button>
     <span style="flex:1"></span>
     <button id="bCopy">Copy</button>
     <button id="bSongs">Songs</button>
@@ -120,6 +126,7 @@ button:disabled { opacity: .45; }
       placeholder="Write here, one bar per line.&#10;Blank line = new section.&#10;Start a line with > to type a mumble shape, like:&#10;> da da DAH da / na na NAY (8)"></textarea>
   </div>
   <div id="flow"></div>
+  <div id="scoreView" style="display:none"></div>
 </main>
 
 <div class="sheet" id="songs"><div class="panel">
@@ -127,6 +134,10 @@ button:disabled { opacity: .45; }
   <div id="songList"></div>
   <p class="small">Saved on this phone only, in this browser. Use "Copy song" to back up a song to Notes.</p>
   <button id="bCopyAll">Copy song</button>
+  <div class="sec">Export for the laptop</div>
+  <p class="small">Sends your songs, BPMs and saved scores as one file. Share it to your own Slack DM, then tell Claude on the laptop "pull my pad export" for a breakdown. Beats and mumble audio are not included.</p>
+  <label class="small"><input type="checkbox" id="exLyrics" checked> Include lyrics (needed for craft breakdowns; uncheck for scores only)</label>
+  <div class="row" style="margin-top:8px"><button id="bExport" class="on">Export data</button></div>
 </div></div>
 
 <div class="sheet" id="beatSheet"><div class="panel">
@@ -460,6 +471,94 @@ const DSP = (() => {
 })();
 // ---------- end dsp ----------
 
+// ---------- scorecard (exact port of tools/catalog_stats.py analyze(), so phone scores match the 2021-2024 baseline) ----------
+// Don't change these heuristics without changing catalog_stats.py the same way and re-checking parity (tools/test_score.js).
+const SCORE = (() => {
+  const CLICHES = [
+    "on my own", "all alone", "stay true", "real ones", "haters", "came from nothing", "money on my mind",
+    "to the top", "in the end", "day one", "heart of gold", "broken heart", "lost my way", "through the storm",
+    "rise above", "never give up", "chase my dreams", "chasing dreams", "it is what it is", "keep it real",
+    "made it out", "demons", "in my head", "on my mind", "late nights", "the struggle", "all i know", "head high",
+    "keep pushing", "against all odds", "behind closed doors", "time will tell", "rock bottom", "set me free",
+    "pick up the pieces", "walk away", "grind", "hustle", "pain", "fake love", "trust nobody", "trust no one",
+    "level up", "no days off", "from the bottom", "stars align", "in my soul", "my heart", "the rain",
+    "light at the end", "can't stop", "won't stop", "every day", "all night", "one day", "the game",
+  ];
+  const TARGETS = [
+    { m: "ttr250", label: "Vocabulary variety", lo: 0.60, hi: null, base2021: 0.53, base2024: 0.59 },
+    { m: "syl_per_line", label: "Syllables per line", lo: 7.5, hi: 9.5, base2021: 8.5, base2024: 7.8 },
+    { m: "repeat_line_share", label: "Exact-repeat lines", lo: 0.20, hi: 0.30, base2021: 0.36, base2024: 0.24, pct: true },
+    { m: "cliche_hits_per_100_lines", label: "Cliché flags / 100 lines", lo: null, hi: 1.5, base2021: 2.9, base2024: 1.7 },
+    { m: "detail_per_100_lines", label: "Specific details / 100 lines", lo: 20, hi: null, base2021: 11, base2024: 8 },
+  ];
+  const MOTIFS = /\b(king|crown|throne|dynasty|darkness|grind)\b/i;
+  const words = line => line.toLowerCase().match(/[a-z0-9']+/g) || [];
+  function syllables(word) {   // catalog_stats.py syllables()
+    const w = word.toLowerCase().replace(/[^a-z]/g, "");
+    if (!w) return word.trim() ? 1 : 0;
+    let n = (w.match(/[aeiouy]+/g) || []).length;
+    if (w.endsWith("e") && n > 1 && !/(le|ee|ye)$/.test(w)) n -= 1;
+    return Math.max(n, 1);
+  }
+  const round = (v, d) => {   // Python round(): ties go to the even digit
+    const f = Math.pow(10, d), x = v * f;
+    const r = Math.abs(x - Math.trunc(x)) === 0.5 ? 2 * Math.round(x / 2) : Math.round(x);
+    return r / f;
+  };
+  const count = (hay, needle) => hay.split(needle).length - 1;
+  // Lyric lines to score: skip blanks, > mumble-shape lines, _ placeholders; drop (AI) labels
+  function lyricLines(text) {
+    return text.split("\n").map(l => l.replace(/\(AI\)/gi, "").trim()).filter(l => l && !/^>/.test(l) && !/^_+$/.test(l));
+  }
+  function analyze(lines) {
+    const toks = lines.flatMap(words);
+    const counts = new Map(); lines.forEach(l => counts.set(l, (counts.get(l) || 0) + 1));
+    let repeated = 0; counts.forEach(c => { if (c > 1) repeated += c; });
+    const first250 = toks.slice(0, 250);
+    let caps = 0;
+    for (const l of lines) { const re = /\s([A-Z][a-z]+)/g; let m; while ((m = re.exec(l))) { if (!["I", "God", "Lord"].includes(m[1])) caps++; re.lastIndex = m.index + m[0].length; } }
+    const nums = toks.filter(t => /^\d+$/.test(t)).length;
+    const low = " " + toks.join(" ") + " ";
+    let clicheHits = 0; const cl = {};
+    for (const c of CLICHES) { const k = count(low, " " + c + " "); if (k) { cl[c] = k; clicheHits += k; } }
+    const pron = {}; toks.forEach(t => { if (["i", "me", "my", "myself", "you", "your", "we", "us", "our"].includes(t)) pron[t] = (pron[t] || 0) + 1; });
+    const firstP = ["i", "me", "my", "myself"].reduce((a, k) => a + (pron[k] || 0), 0), second = (pron.you || 0) + (pron.your || 0);
+    const L = Math.max(lines.length, 1);
+    return {
+      lines: lines.length, words: toks.length,
+      ttr250: round(new Set(first250).size / Math.max(first250.length, 1), 3),
+      syl_per_line: round(toks.reduce((a, w) => a + syllables(w), 0) / L, 1),
+      repeat_line_share: round(repeated / L, 3),
+      detail_per_100_lines: round(100 * (caps + nums) / L, 1),
+      cliche_hits_per_100_lines: round(100 * clicheHits / L, 1),
+      cliches: cl,
+      i_vs_you: round(firstP / Math.max(second, 1), 2),
+    };
+  }
+  function judge(a) {
+    return TARGETS.map(t => {
+      const v = a[t.m], ok = (t.lo == null || v >= t.lo) && (t.hi == null || v <= t.hi);
+      return { ...t, v, ok };
+    });
+  }
+  function flags(lines) {
+    const out = [];
+    lines.forEach((l, i) => {
+      const low = " " + words(l).join(" ") + " ";
+      const hits = CLICHES.filter(c => low.includes(" " + c + " "));
+      if (hits.length) out.push({ i, kind: "cliché watch", note: hits.join(", "), line: l });
+      if (MOTIFS.test(l)) out.push({ i, kind: "familiar motif, fresh angle?", line: l });
+    });
+    let run = 1;
+    for (let i = 1; i < lines.length; i++) { run = lines[i] === lines[i - 1] ? run + 1 : 1; if (run === 3) out.push({ i, kind: "same line 3+ times in a row", line: lines[i] }); }
+    return out;
+  }
+  const fmt = (t, v) => (t.pct ? Math.round(v * 100) + "%" : String(v));
+  const fmtTarget = t => t.lo != null && t.hi != null ? fmt(t, t.lo) + "–" + fmt(t, t.hi) : t.lo != null ? "≥ " + fmt(t, t.lo) : "≤ " + fmt(t, t.hi);
+  return { analyze, judge, flags, lyricLines, TARGETS, fmt, fmtTarget, words, syllables };
+})();
+// ---------- end scorecard ----------
+
 // ---------- dictionary ----------
 // code: one letter per vowel sound (a..o = AA AE AH AO AW AY EH ER EY IH IY OW OY UH UW) + stress digit
 const DICT = new Map();
@@ -676,7 +775,7 @@ try { store = JSON.parse(localStorage.getItem(KEY)) || store; } catch (e) { /* s
 function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 function cur() { return store.songs[store.current]; }
 function save() { const s = cur(); if (!s) return; s.text = ed.value; s.title = titleEl.value; s.bpm = +bpmEl.value || 75; s.updated = Date.now(); localStorage.setItem(KEY, JSON.stringify(store)); }
-function openSong(id) { store.current = id; const s = cur(); ed.value = s.text || ""; titleEl.value = s.title || ""; bpmEl.value = s.bpm || 75; localStorage.setItem(KEY, JSON.stringify(store)); render(); if (window.onSongOpened) window.onSongOpened(); }
+function openSong(id) { store.current = id; const s = cur(); ed.value = s.text || ""; titleEl.value = s.title || ""; bpmEl.value = s.bpm || 75; localStorage.setItem(KEY, JSON.stringify(store)); render(); if (window.onSongOpened) window.onSongOpened(); if (window.renderScore && document.getElementById("scoreView").style.display === "block") renderScore(); }
 function createSong() { const id = newId(); store.songs[id] = { title: "", text: "", bpm: +bpmEl.value || 75, updated: Date.now() }; openSong(id); }
 if (!store.current || !store.songs[store.current]) createSong(); else openSong(store.current);
 let t; function changed() { render(); clearTimeout(t); t = setTimeout(save, 400); }
@@ -733,9 +832,17 @@ document.getElementById("bCopyAll").addEventListener("click", async () => {
 });
 
 // ---------- tabs and sheets ----------
-const tW = document.getElementById("tWrite"), tF = document.getElementById("tFlow"), wrap = document.getElementById("wrap");
-tW.addEventListener("click", () => { tW.classList.add("on"); tF.classList.remove("on"); wrap.style.display = "block"; flowEl.style.display = "none"; render(); });
-tF.addEventListener("click", () => { tF.classList.add("on"); tW.classList.remove("on"); wrap.style.display = "none"; flowEl.style.display = "block"; renderFlow(); });
+const tW = document.getElementById("tWrite"), tF = document.getElementById("tFlow"), tS = document.getElementById("tScore"), wrap = document.getElementById("wrap");
+function showTab(which) {
+  [tW, tF, tS].forEach(b => b.classList.toggle("on", b === which));
+  wrap.style.display = which === tW ? "block" : "none";
+  flowEl.style.display = which === tF ? "block" : "none";
+  document.getElementById("scoreView").style.display = which === tS ? "block" : "none";
+  if (which === tW) render(); else if (which === tF) renderFlow(); else renderScore();
+}
+tW.addEventListener("click", () => showTab(tW));
+tF.addEventListener("click", () => showTab(tF));
+tS.addEventListener("click", () => showTab(tS));
 function closeAll() { document.querySelectorAll(".sheet").forEach(s => s.classList.remove("open")); }
 document.querySelectorAll(".sheet").forEach(s => s.addEventListener("click", e => { if (e.target === s || e.target.classList.contains("close")) closeAll(); }));
 document.getElementById("bSongs").addEventListener("click", () => { save(); listSongs(); document.getElementById("songs").classList.add("open"); });
@@ -1140,6 +1247,111 @@ $("bSync").addEventListener("click", async () => {
 
 bpmEl.addEventListener("input", updateBeatUI);
 window.onSongOpened();
+
+// ---------- Score tab, scoreboard, export (inserted into writing-pad.html at build) ----------
+const scoreEl = document.getElementById("scoreView");
+const CHECKS = [
+  "Every verse passes the one-sentence test",
+  "The hook has a turn (question, contrast or image)",
+  "At least one real detail per verse",
+  "Rap verses: a punchline every 4 bars",
+  "At most one stated lesson, set up by a scene",
+  "0 typos before DistroKid",
+];
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function currentScore() {
+  const lines = SCORE.lyricLines(ed.value);
+  const a = SCORE.analyze(lines);
+  return { lines, a, judged: SCORE.judge(a), flags: SCORE.flags(lines) };
+}
+function latestScores() {
+  return Object.entries(store.songs).map(([id, s]) => ({ id, s, last: (s.scores || [])[(s.scores || []).length - 1] }))
+    .filter(x => x.last).sort((a, b) => a.last.date.localeCompare(b.last.date)).slice(-10);
+}
+function renderScore() {
+  const frag = document.createDocumentFragment();
+  const { lines, a, judged, flags } = currentScore();
+  if (lines.length < 4) {
+    frag.appendChild(el("p", "small", "Write at least a few bars on the Write tab, then come back to score the song."));
+  } else {
+    frag.appendChild(el("div", "sec", (titleEl.value || "Untitled") + " · " + a.lines + " lines · " + a.words + " words"));
+    const tbl = el("table", "score");
+    const hr = el("tr"); ["", "This song", "Target", "2024"].forEach(h => hr.appendChild(el("th", "", h))); tbl.appendChild(hr);
+    judged.forEach(t => {
+      const tr = el("tr");
+      tr.append(el("td", "", t.label), el("td", t.ok ? "okc" : "missc", SCORE.fmt(t, t.v) + (t.ok ? " ✅" : " ⚠️")), el("td", "", SCORE.fmtTarget(t)), el("td", "small", SCORE.fmt(t, t.base2024)));
+      tbl.appendChild(tr);
+    });
+    frag.appendChild(tbl);
+    const hits = judged.filter(t => t.ok).length;
+    frag.appendChild(el("p", "", "Targets hit: " + hits + " of " + judged.length + (a.lines < 30 ? " (short so far: scores settle once the song is complete)" : "")));
+    frag.appendChild(el("div", "sec", "Lines to look at (nothing is banned, just make each one deliberate)"));
+    if (!flags.length) frag.appendChild(el("p", "small", "None."));
+    flags.forEach(f => { const d = el("div", "tb"); d.append(el("span", "k", "#" + (f.i + 1)), document.createTextNode(f.kind + (f.note ? " (" + f.note + ")" : "") + ": " + f.line)); frag.appendChild(d); });
+    frag.appendChild(el("div", "sec", "Companion checks (paste Copy score into the Writing Companion)"));
+    const ul = el("ul", "small"); CHECKS.forEach(c => ul.appendChild(el("li", "", c))); frag.appendChild(ul);
+    const row = el("div", "row");
+    const bSave = el("button", "on", "Save score"), bCopy = el("button", "", "Copy score");
+    bSave.addEventListener("click", () => {
+      const s = cur(); s.scores = s.scores || [];
+      const { cliches, ...metrics } = a;
+      s.scores.push({ date: new Date().toISOString(), hits, metrics });
+      if (s.scores.length > 20) s.scores.shift();
+      save(); renderScore(); toast("Score saved to your scoreboard");
+    });
+    bCopy.addEventListener("click", async () => {
+      const out = ["Scorecard: " + (titleEl.value || "Untitled") + " (" + a.lines + " lines)"];
+      judged.forEach(t => out.push("- " + t.label + ": " + SCORE.fmt(t, t.v) + " (target " + SCORE.fmtTarget(t) + ") " + (t.ok ? "PASS" : "MISS")));
+      if (flags.length) { out.push("Flagged lines:"); flags.forEach(f => out.push("- #" + (f.i + 1) + " " + f.kind + (f.note ? " (" + f.note + ")" : "") + ": " + f.line)); }
+      out.push("", "Run the per-song checks from my craft report on the full song below, and coach me on the misses first.", "", lines.join("\n"));
+      toast((await copyText(out.join("\n"))) ? "Score copied for the companion" : "Copy failed");
+    });
+    row.append(bSave, bCopy); frag.appendChild(row);
+  }
+  // scoreboard
+  const board = latestScores();
+  frag.appendChild(el("div", "sec", "Scoreboard: your last " + board.length + " scored song" + (board.length === 1 ? "" : "s") + " (target: next 10)"));
+  if (!board.length) frag.appendChild(el("p", "small", "Tap Save score when a song is done. Each song's latest score shows here."));
+  else {
+    const tbl = el("table", "score");
+    const hr = el("tr"); ["Song", "Hit", "Variety", "Repeats", "Details"].forEach(h => hr.appendChild(el("th", "", h))); tbl.appendChild(hr);
+    board.forEach(x => {
+      const m = x.last.metrics, tr = el("tr");
+      tr.append(el("td", "", x.s.title || "Untitled"), el("td", "", x.last.hits + "/5"), el("td", "", String(m.ttr250)), el("td", "", Math.round(m.repeat_line_share * 100) + "%"), el("td", "", String(m.detail_per_100_lines)));
+      tbl.appendChild(tr);
+    });
+    const avg = k => board.reduce((s, x) => s + x.last.metrics[k], 0) / board.length;
+    const tr = el("tr", "avg");
+    tr.append(el("td", "", "Average"), el("td", "", (board.reduce((s, x) => s + x.last.hits, 0) / board.length).toFixed(1) + "/5"),
+      el("td", "", avg("ttr250").toFixed(2)), el("td", "", Math.round(avg("repeat_line_share") * 100) + "%"), el("td", "", avg("detail_per_100_lines").toFixed(1)));
+    tbl.appendChild(tr);
+    frag.appendChild(tbl);
+  }
+  scoreEl.replaceChildren(frag);
+}
+
+// ---- export: everything a laptop breakdown needs, as one JSON file ----
+document.getElementById("bExport").addEventListener("click", async () => {
+  save();
+  const withLyrics = document.getElementById("exLyrics").checked;
+  const data = {
+    app: "writing-pad", format: 1, exported: new Date().toISOString(), includesLyrics: withLyrics,
+    settings: { latencyMs: settings.latency != null ? Math.round(settings.latency * 1000) : null },
+    targets: SCORE.TARGETS.map(({ m, lo, hi }) => ({ m, lo, hi })),
+    songs: Object.entries(store.songs).map(([id, s]) => ({
+      id, title: s.title || "", bpm: s.bpm, updated: new Date(s.updated).toISOString(),
+      text: withLyrics ? s.text || "" : undefined,
+      beat: s.beat ? { name: s.beat.name, detectedBpm: s.beat.detectedBpm, key: s.beat.key, relative: s.beat.relative } : null,
+      sectionStarts: s.starts || {}, scores: s.scores || [],
+    })),
+  };
+  const name = "writing-pad-export-" + data.exported.slice(0, 10) + ".json", json = JSON.stringify(data, null, 1);
+  try {
+    const file = new File([json], name, { type: "application/json" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; }
+  } catch (e) { if (e && e.name === "AbortError") return; }
+  toast((await copyText(json)) ? "Export copied. Paste it into your Slack DM" : "Export failed");
+});
 
 </script>
 </body>
