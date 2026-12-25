@@ -6,6 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Writing Pad">
 <meta name="theme-color" content="#111318">
 <title>Writing Pad</title>
@@ -31,7 +32,7 @@ header { position: sticky; top: 0; z-index: 5; background: var(--bar); border-bo
 .row { display: flex; gap: 8px; align-items: center; }
 #title { flex: 1; min-width: 0; font-size: 17px; font-weight: 600; border: 0; background: transparent; color: var(--fg); padding: 4px 0; }
 #bpm { width: 64px; font-size: 17px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); text-align: center; }
-button { font-size: 15px; padding: 7px 11px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+button { white-space: nowrap; font-size: 15px; padding: 7px 11px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
 button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
 .tabs { margin-top: 8px; }
 .small { font-size: 13px; color: var(--muted); }
@@ -76,23 +77,41 @@ main { padding: 10px 12px 40vh; }
   padding: 8px 14px; border-radius: 20px; font-size: 14px; opacity: 0; transition: opacity .2s; z-index: 20; pointer-events: none; }
 #toast.show { opacity: 1; }
 p { line-height: 1.5; }
+.ln.now { box-shadow: inset 4px 0 0 var(--accent); background: rgba(99,102,241,.16); }
+button.rec { background: var(--very); color: #fff; border-color: var(--very); }
+button:disabled { opacity: .45; }
+.filebtn { position: relative; overflow: hidden; display: inline-block; font-size: 15px; padding: 7px 11px; border-radius: 9px; background: var(--accent); color: #fff; }
+.filebtn input { position: absolute; inset: 0; opacity: 0; font-size: 100px; }
+#beatMap { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip { min-width: 38px; padding: 6px 4px; border-radius: 7px; border: 1px solid var(--line); text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; }
+.chip.start { outline: 2px solid var(--accent); }
+.tb { font-family: ui-monospace, Menlo, monospace; font-size: 14px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.tb .k { color: var(--muted); display: inline-block; width: 3.6em; }
 </style>
 </head>
 <body>
 <header>
   <div class="row">
     <input id="title" placeholder="Song title" autocomplete="off" aria-label="Song title">
-    <input id="bpm" type="number" inputmode="numeric" min="40" max="220" value="75" aria-label="BPM">
+    <input id="bpm" type="number" inputmode="decimal" step="any" min="40" max="220" value="75" aria-label="BPM">
     <span class="small">BPM</span>
   </div>
   <div class="row tabs">
     <button id="tWrite" class="on">Write</button>
     <button id="tFlow">Flow</button>
     <span style="flex:1"></span>
-    <button id="bCopy">Copy 4 bars</button>
+    <button id="bCopy">Copy</button>
     <button id="bSongs">Songs</button>
     <button id="bHelp" aria-label="Help">?</button>
   </div>
+  <div class="row tabs">
+    <button id="bBeat">🎵 Beat</button>
+    <button id="bPlay" aria-label="Play">▶︎</button>
+    <button id="bLoop" aria-label="Loop 4 bars">⟲ 4</button>
+    <button id="bMic" aria-label="Play my mumble with the beat" hidden>🎤</button>
+    <button id="bRec">● Mumble</button>
+  </div>
+  <div id="beatStatus" class="small" style="margin-top:6px"></div>
 </header>
 <main>
   <div id="wrap">
@@ -110,6 +129,31 @@ p { line-height: 1.5; }
   <button id="bCopyAll">Copy song</button>
 </div></div>
 
+<div class="sheet" id="beatSheet"><div class="panel">
+  <div class="row"><h2 style="flex:1">Beat</h2><button class="close">Done</button></div>
+  <p id="beatInfo">No beat loaded. Without one, ▶︎ and ● Mumble use a click track at the BPM up top.</p>
+  <div class="row" style="flex-wrap:wrap">
+    <label class="filebtn">Load beat<input id="beatFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac"></label>
+    <button id="bHalf">÷2 BPM</button><button id="bDouble">×2 BPM</button><button id="bTap">Tap on 1</button>
+  </div>
+  <p class="small">Tap on 1: while the beat plays, tap this on the first beat of any bar to fix where bar 1 lands.</p>
+  <div class="sec">Beat map: tap a bar to start this section there</div>
+  <div id="beatMap"></div>
+  <div class="sec">Sync</div>
+  <div class="row"><button id="bSync">Sync check</button><span id="syncInfo" class="small"></span></div>
+  <p class="small">Put your headphones on, tap Sync check, and clap along with the last 4 of 8 clicks. This measures your phone's audio delay so mumbles land in the right bar. Re-run it if you switch headphones.</p>
+  <button id="bRemoveBeat">Remove beat from this song</button>
+</div></div>
+
+<div class="sheet" id="takeSheet"><div class="panel">
+  <div class="row"><h2 style="flex:1">Your mumble</h2><button class="close">Done</button></div>
+  <p id="takeInfo" class="small"></p>
+  <div id="takeBars"></div>
+  <div class="row" style="margin:10px 0"><button id="bEarly">◀ 25 ms</button><span id="nudgeInfo" class="small" style="flex:1;text-align:center"></span><button id="bLate">25 ms ▶</button></div>
+  <p class="small">If syllables look shifted into the wrong bar, nudge until the counts look right.</p>
+  <div class="row"><button id="bHear">▶︎ Hear it</button><span style="flex:1"></span><button id="bDiscard">Discard</button><button id="bInsert" class="on">Insert into pad</button></div>
+</div></div>
+
 <div class="sheet" id="help"><div class="panel">
   <div class="row"><h2 style="flex:1">How to read the pad</h2><button class="close">Done</button></div>
   <p><b>Number at the right</b> = syllables in that bar (one line = one bar).
@@ -122,9 +166,16 @@ p { line-height: 1.5; }
   <p><b>Shaded bands</b> = 4-bar blocks. A blank line starts a new section.</p>
   <p><b>Mumble shapes:</b> start a line with <code>&gt;</code> and type your mumble, like <code>&gt; da da DAH da / na na NAY</code>.
     The next lyric line shows <b>8/8</b> in green when its syllable count matches, or red when it doesn't. <b>Flow</b> shows whether the stresses line up too.</p>
+  <p><b>🎵 Beat:</b> load an MP3, WAV or M4A from Files. The pad finds the BPM, where bar 1 lands, the bar count and a key guess.
+    ▶︎ plays from the 4-bar block your cursor is in and highlights the bar you're on; <b>⟲ 4</b> loops that block.
+    The beat map lets you start a section at a different bar (for example, if the hook starts at bar 9).</p>
+  <p><b>● Mumble:</b> put your cursor where the bars should go, tap ● Mumble, and after a one-bar count-in mumble over the beat. Tap ■ to stop.
+    The pad hears each syllable, puts it in the right bar, marks loud or long ones as DA and held notes with ~, then inserts a shape line above each bar for you to write under.
+    🎤 plays your mumble back with the beat while you write. Use headphones so the beat doesn't bleed into the mic, and run <b>Sync check</b> once (in 🎵 Beat).
+    No sound? Check the silent switch on the side of your phone.</p>
   <p><b>Flow</b> tab: each line as a stress shape (DA = stressed), in the same notation as your mumble shapes.</p>
-  <p><b>Copy 4 bars</b> copies the 4-bar block your cursor is in, with counts and shapes, ready to paste into the Writing Companion.</p>
-  <p><b>Privacy:</b> this page makes no network requests. Everything you type is saved on this phone, in this browser only.
+  <p><b>Copy</b> copies the 4-bar block your cursor is in, with counts and shapes, ready to paste into the Writing Companion.</p>
+  <p><b>Privacy:</b> this page makes no network requests. Your lyrics, beats and mumbles are saved on this phone, in this browser only. The mic is only on while ● Mumble or Sync check is recording.
     Tip: in Safari tap Share → Add to Home Screen.</p>
   <p class="small">Counts come from the CMU Pronouncing Dictionary plus your slang; unknown words are estimated and marked with ? in Flow.
     CMUdict: Copyright © 1993-2015 Carnegie Mellon University. All rights reserved. Used under its BSD-style license (full text in this page's source).</p>
@@ -168,6 +219,247 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 </script>
 <script>
 "use strict";
+// ---------- dsp (pure functions; tested in node by tools/test_dsp.js) ----------
+// Beat analysis: tempo, beat phase, downbeat, key, per-bar energy.
+// Voice analysis: syllable nuclei, stress, held notes, binning into bars.
+const DSP = (() => {
+  function mono(channels) {
+    const n = channels[0].length, out = new Float32Array(n);
+    for (const ch of channels) for (let i = 0; i < n; i++) out[i] += ch[i] / channels.length;
+    return out;
+  }
+  function decimate(x, sr, target) {   // anti-alias low-pass (2 biquads), then boxcar + integer decimation
+    const f = Math.max(1, Math.round(sr / target));
+    if (f > 1) { const fc = 0.42 * sr / f; x = biquad(biquad(x, sr, "lp", fc), sr, "lp", fc); }
+    const n = Math.floor(x.length / f), y = new Float32Array(n);
+    for (let i = 0; i < n; i++) { let s = 0; for (let k = 0; k < f; k++) s += x[i * f + k]; y[i] = s / f; }
+    return { x: y, sr: sr / f };
+  }
+  const fftCache = new Map();
+  function fftSetup(n) {
+    if (fftCache.has(n)) return fftCache.get(n);
+    const rev = new Uint32Array(n), bits = Math.log2(n);
+    for (let i = 0; i < n; i++) { let r = 0; for (let b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b); rev[i] = r; }
+    const cos = new Float32Array(n / 2), sin = new Float32Array(n / 2), win = new Float32Array(n);
+    for (let i = 0; i < n / 2; i++) { cos[i] = Math.cos(2 * Math.PI * i / n); sin[i] = -Math.sin(2 * Math.PI * i / n); }
+    for (let i = 0; i < n; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / n);
+    const s = { rev, cos, sin, win }; fftCache.set(n, s); return s;
+  }
+  function fftMag(frame, n, out) {   // magnitude spectrum of a Hann-windowed frame (bins 0..n/2)
+    const { rev, cos, sin, win } = fftSetup(n), re = new Float32Array(n), im = new Float32Array(n);
+    for (let i = 0; i < n; i++) re[rev[i]] = (frame[i] || 0) * win[i];
+    for (let size = 2; size <= n; size <<= 1) {
+      const half = size >> 1, step = n / size;
+      for (let i = 0; i < n; i += size) for (let j = 0; j < half; j++) {
+        const k = j * step, tr = re[i + j + half] * cos[k] - im[i + j + half] * sin[k], ti = re[i + j + half] * sin[k] + im[i + j + half] * cos[k];
+        re[i + j + half] = re[i + j] - tr; im[i + j + half] = im[i + j] - ti; re[i + j] += tr; im[i + j] += ti;
+      }
+    }
+    for (let i = 0; i <= n / 2; i++) out[i] = Math.hypot(re[i], im[i]);
+    return out;
+  }
+  // Onset envelopes (spectral flux, all bins and low bins for kicks) + chroma, from the first maxSec seconds
+  function spectra(x, sr, maxSec = 90) {
+    const n = 1024, hop = 256, len = Math.min(x.length, Math.floor(maxSec * sr)), frames = Math.max(0, Math.floor((len - n) / hop));
+    const flux = new Float32Array(frames), low = new Float32Array(frames), chroma = new Float64Array(12);
+    let prev = new Float32Array(n / 2 + 1), cur = new Float32Array(n / 2 + 1);
+    const binHz = sr / n, lowBins = Math.max(2, Math.round(150 / binHz));
+    const pc = new Int8Array(n / 2 + 1).fill(-1);
+    for (let b = 1; b <= n / 2; b++) { const f = b * binHz; if (f >= 55 && f <= 2000) pc[b] = ((Math.round(12 * Math.log2(f / 440)) % 12) + 12 + 9) % 12; }
+    const frame = new Float32Array(n);
+    for (let t = 0; t < frames; t++) {
+      frame.set(x.subarray(t * hop, t * hop + n));
+      fftMag(frame, n, cur);
+      let s = 0, sl = 0;
+      for (let b = 1; b <= n / 2; b++) {
+        const d = Math.log1p(100 * cur[b]) - Math.log1p(100 * prev[b]);
+        if (d > 0) { s += d; if (b <= lowBins) sl += d; }
+      }
+      flux[t] = s; low[t] = sl;
+      const tmp = prev; prev = cur; cur = tmp;
+    }
+    return { flux, low, chroma, frameRate: sr / hop, frameDelay: n / 2 / sr };   // frame t is centered at t*hop + n/2
+  }
+  // Chroma (energy per pitch class) with a long FFT so low notes resolve to the right semitone
+  function chromaOf(x, sr, maxSec = 60) {
+    const n = 4096, hop = 2048, len = Math.min(x.length, Math.floor(maxSec * sr)), frames = Math.max(0, Math.floor((len - n) / hop));
+    const chroma = new Float64Array(12), mag = new Float32Array(n / 2 + 1), frame = new Float32Array(n), binHz = sr / n;
+    const pc = new Int8Array(n / 2 + 1).fill(-1);
+    for (let b = 1; b <= n / 2; b++) { const f = b * binHz; if (f >= 65 && f <= 2100) pc[b] = ((Math.round(12 * Math.log2(f / 440)) % 12) + 12 + 9) % 12; }
+    for (let t = 0; t < frames; t++) {
+      frame.set(x.subarray(t * hop, t * hop + n)); fftMag(frame, n, mag);
+      // keep only tonal peaks: a bin counts if it stands out from its +-12-bin neighborhood (drums are broadband)
+      let acc = 0; const W = 12;
+      for (let b = 1; b <= Math.min(W, n / 2); b++) acc += mag[b];
+      for (let b = 1; b <= n / 2; b++) {
+        if (b + W <= n / 2) acc += mag[b + W];
+        if (b - W - 1 >= 1) acc -= mag[b - W - 1];
+        const cnt = Math.min(n / 2, b + W) - Math.max(1, b - W) + 1, floor = acc / cnt;
+        if (pc[b] >= 0 && mag[b] > 2 * floor && mag[b] >= mag[b - 1] && mag[b] >= (mag[b + 1] || 0)) {
+          const r = mag[b] - 2 * floor; chroma[pc[b]] += r * r;
+        }
+      }
+    }
+    return chroma;
+  }
+  function normalizeEnv(env, fr) {   // subtract a moving average (~0.4 s), half-wave rectify
+    const w = Math.max(1, Math.round(0.4 * fr)), out = new Float32Array(env.length);
+    let acc = 0;
+    for (let i = 0; i < env.length; i++) {
+      acc += env[i]; if (i >= w) acc -= env[i - w];
+      out[i] = Math.max(0, env[i] - acc / Math.min(i + 1, w));
+    }
+    return out;
+  }
+  function tempo(env, fr, prefer = 80) {
+    const e = normalizeEnv(env, fr), minLag = Math.floor(60 * fr / 200), maxLag = Math.ceil(60 * fr / 50);
+    const ac = new Float64Array(maxLag * 2 + 2);
+    for (let lag = minLag; lag <= Math.min(maxLag * 2, e.length - 1); lag++) {
+      let s = 0; for (let i = lag; i < e.length; i++) s += e[i] * e[i - lag]; ac[lag] = s / (e.length - lag);
+    }
+    let best = -1, bestLag = minLag;
+    for (let lag = minLag; lag <= maxLag; lag++) {
+      const bpm = 60 * fr / lag, prior = Math.exp(-0.5 * Math.pow(Math.log2(bpm / prefer) / 0.9, 2));
+      const score = (ac[lag] + 0.5 * (ac[2 * lag] || 0)) * prior;
+      if (score > best) { best = score; bestLag = lag; }
+    }
+    const a = ac[bestLag - 1] || 0, b = ac[bestLag], c = ac[bestLag + 1] || 0, den = a - 2 * b + c;
+    const lag = bestLag + (den !== 0 ? 0.5 * (a - c) / den : 0);
+    let bpm = 60 * fr / lag;
+    if (bpm > 125) bpm /= 2; else if (bpm < 55) bpm *= 2;
+    return Math.round(bpm * 10) / 10;
+  }
+  function interp(e, pos) { const i = Math.floor(pos), f = pos - i; return (e[i] || 0) * (1 - f) + (e[i + 1] || 0) * f; }
+  // Beat phase, downbeat (the beat with the most kick energy), and where bar 1 starts (seconds)
+  function grid(flux, low, fr, bpm, duration, delay = 0) {
+    const e = normalizeEnv(flux, fr), period = 60 * fr / bpm;
+    let best = -1, phase = 0;
+    for (let p = 0; p < period; p += 0.5) {
+      let s = 0; for (let t = p; t < e.length; t += period) s += interp(e, t);
+      if (s > best) { best = s; phase = p; }
+    }
+    // downbeat: the beat with the most kick energy plus the most "new sound" energy (crashes, chord changes)
+    const l = normalizeEnv(low, fr), kick = [0, 0, 0, 0], all = [0, 0, 0, 0];
+    for (let k = 0, t = phase; t < l.length; k++, t += period) { kick[k % 4] += interp(l, t); all[k % 4] += interp(e, t); }
+    const mk = Math.max(...kick) || 1, ma = Math.max(...all) || 1;
+    const score = kick.map((v, j) => v / mk + all[j] / ma);
+    const down = score.indexOf(Math.max(...score));
+    const beatSec = 60 / bpm, barLen = 4 * beatSec;
+    let first = (phase + down * period) / fr + delay;
+    first -= Math.floor(first / barLen) * barLen;   // earliest bar line at or after 0 s
+    const bars = Math.max(1, Math.floor((duration - first) / barLen + 0.25));
+    return { firstBarStart: first, barLen, bars };
+  }
+  const MAJ = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+  const MIN = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+  const NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+  function key(chroma) {
+    const corr = (prof, r) => {
+      let mx = 0, my = 0; for (let i = 0; i < 12; i++) { mx += chroma[i]; my += prof[i]; } mx /= 12; my /= 12;
+      let sxy = 0, sxx = 0, syy = 0;
+      for (let i = 0; i < 12; i++) { const a = chroma[(i + r) % 12] - mx, b = prof[i] - my; sxy += a * b; sxx += a * a; syy += b * b; }
+      return sxy / Math.sqrt(sxx * syy || 1);
+    };
+    const all = [];
+    for (let r = 0; r < 12; r++) { all.push({ name: NAMES[r] + " major", c: corr(MAJ, r) }); all.push({ name: NAMES[r] + " minor", c: corr(MIN, r) }); }
+    all.sort((a, b) => b.c - a.c);
+    const r = NAMES.indexOf(all[0].name.split(" ")[0]), minor = all[0].name.endsWith("minor");
+    const relative = minor ? NAMES[(r + 3) % 12] + " major" : NAMES[(r + 9) % 12] + " minor";
+    return { name: all[0].name, relative, sure: all[0].c - all[1].c > 0.05 && all[0].c > 0.5 };
+  }
+  function barEnergy(x, sr, g) {
+    const out = [];
+    for (let b = 0; b < g.bars; b++) {
+      const s = Math.floor((g.firstBarStart + b * g.barLen) * sr), e = Math.min(x.length, Math.floor(s + g.barLen * sr));
+      let acc = 0; for (let i = s; i < e; i++) acc += x[i] * x[i];
+      out.push(Math.round(10 * Math.log10(acc / Math.max(1, e - s) + 1e-10) * 10) / 10);
+    }
+    return out;
+  }
+  function analyzeBeat(channels, sampleRate, duration) {
+    const d = decimate(mono(channels), sampleRate, 11025);
+    const sp = spectra(d.x, d.sr);
+    const bpm = tempo(sp.flux, sp.frameRate);
+    const g = grid(sp.flux, sp.low, sp.frameRate, bpm, duration, sp.frameDelay);
+    const energy = barEnergy(d.x, d.sr, g);
+    return { bpm, ...g, key: key(chromaOf(d.x, d.sr)), energy };
+  }
+
+  // ---- voice ----
+  function biquad(x, sr, type, f0, q = 0.707) {   // RBJ cookbook
+    const w = 2 * Math.PI * f0 / sr, cw = Math.cos(w), al = Math.sin(w) / (2 * q);
+    let b0, b1, b2;
+    if (type === "lp") { b0 = (1 - cw) / 2; b1 = 1 - cw; b2 = (1 - cw) / 2; } else { b0 = (1 + cw) / 2; b1 = -(1 + cw); b2 = (1 + cw) / 2; }
+    const a0 = 1 + al, a1 = -2 * cw, a2 = 1 - al, y = new Float32Array(x.length);
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (let i = 0; i < x.length; i++) {
+      const v = (b0 * x[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2) / a0;
+      x2 = x1; x1 = x[i]; y2 = y1; y1 = v; y[i] = v;
+    }
+    return y;
+  }
+  // Syllable nuclei: peaks in the voice-band loudness, at least 3 dB above the dip before them
+  function syllables(x, sr) {
+    const d = decimate(x, sr, 11025);
+    const v = biquad(biquad(d.x, d.sr, "hp", 250), d.sr, "lp", 2500);
+    const hop = Math.round(0.005 * d.sr), win = Math.round(0.02 * d.sr), n = Math.max(0, Math.floor((v.length - win) / hop));
+    const db = new Float32Array(n);
+    for (let i = 0; i < n; i++) { let s = 0; for (let k = 0; k < win; k++) { const a = v[i * hop + k]; s += a * a; } db[i] = 10 * Math.log10(s / win + 1e-12); }
+    const sm = new Float32Array(n);
+    for (let i = 0; i < n; i++) { let s = 0, c = 0; for (let k = -3; k <= 3; k++) if (db[i + k] !== undefined) { s += db[i + k]; c++; } sm[i] = s / c; }
+    const sorted = Array.from(sm).sort((a, b) => a - b);
+    if (!sorted.length) return [];
+    const floor = sorted[Math.floor(sorted.length * 0.1)], top = sorted[Math.floor(sorted.length * 0.995)];
+    const thr = floor + 0.4 * (top - floor), dt = hop / d.sr, minGap = Math.round(0.08 / dt);
+    const peaks = [];
+    let dip = Infinity;
+    for (let i = 1; i < n - 1; i++) {
+      dip = Math.min(dip, sm[i]);
+      if (sm[i] >= sm[i - 1] && sm[i] > sm[i + 1] && sm[i] > thr) {
+        const last = peaks[peaks.length - 1];
+        if (last && (i - last.i < minGap || Math.min(sm[i], last.db) - dip < 3)) { if (sm[i] > last.db) { last.i = i; last.db = sm[i]; } }
+        else peaks.push({ i, db: sm[i] });
+        dip = Infinity;
+      }
+    }
+    // time = the syllable's onset (walk back from the peak to 6 dB below it), duration = onset until 10 dB below the peak
+    const onsets = peaks.map((p, k) => {
+      const lim = k > 0 ? peaks[k - 1].i : 0;
+      let a = p.i; while (a > lim && sm[a - 1] > p.db - 6) a--;
+      return a;
+    });
+    return peaks.map((p, k) => {
+      const stop = k + 1 < peaks.length ? onsets[k + 1] : n;
+      let j = p.i; while (j < stop && sm[j] > p.db - 10) j++;
+      return { t: onsets[k] * dt, db: p.db, dur: (j - onsets[k]) * dt };
+    });
+  }
+  // Put syllables into bars. t0 = time of the first bar line in the take's clock, barLen in seconds.
+  function binBars(syl, t0, barLen, nBars) {
+    const beat = barLen / 4, bars = Array.from({ length: nBars }, () => []);
+    const tol = 0.12 * beat;   // landing slightly early on a bar line still counts for that bar
+    const idx = syl.map(s => Math.floor((s.t - t0 + tol) / barLen));
+    // pickup rule: a phrase that starts in the last half beat of a bar and continues into the next belongs to the next bar
+    for (let k = 0; k < syl.length; k++) {
+      const startsPhrase = k === 0 || syl[k].t - syl[k - 1].t > 0.75 * beat;
+      if (!startsPhrase) continue;
+      let j = k; while (j + 1 < syl.length && syl[j + 1].t - syl[j].t <= 0.75 * beat && idx[j + 1] === idx[k]) j++;
+      const nextInNext = j + 1 < syl.length && idx[j + 1] === idx[k] + 1 && syl[j + 1].t - syl[j].t <= 0.75 * beat;
+      const barEnd = t0 + (idx[k] + 1) * barLen - tol;
+      if (nextInNext && barEnd - syl[k].t <= beat / 2) for (let m = k; m <= j; m++) idx[m]++;
+    }
+    syl.forEach((s, k) => { if (idx[k] >= 0 && idx[k] < nBars) bars[idx[k]].push(s); });
+    return bars.map(b => {
+      if (!b.length) return [];
+      const med = b.map(s => s.db).sort((a, c) => a - c)[Math.floor((b.length - 1) / 2)];
+      const loud = b.reduce((m, s) => (s.db > m.db ? s : m), b[0]);
+      return b.map(s => (s === loud || s.db >= med + 2 || s.dur >= 0.6 * beat ? "DA" : "da") + (s.dur >= beat ? "~" : ""));
+    });
+  }
+  return { mono, decimate, fftMag, spectra, tempo, grid, key, barEnergy, analyzeBeat, biquad, syllables, binBars };
+})();
+// ---------- end dsp ----------
+
 // ---------- dictionary ----------
 // code: one letter per vowel sound (a..o = AA AE AH AO AW AY EH ER EY IH IY OW OY UH UW) + stress digit
 const DICT = new Map();
@@ -329,6 +621,7 @@ function render() {
       d.appendChild(span("b", l.shape.length + " ⟶")); frag.appendChild(d); continue;
     }
     if (Math.floor(l.bar / 4) % 2 === 1) d.classList.add("alt");
+    d.dataset.sec = l.section; d.dataset.bar = l.bar;
     const marks = new Map();
     if (l.fam !== undefined && l.words.length) marks.set(l.words.length - 1, "f" + l.fam + (l.multi ? " m u" + l.fam : ""));
     (l.internal || []).forEach(x => marks.set(x.wi, (marks.get(x.wi) || "") + " i u" + x.color));
@@ -383,7 +676,7 @@ try { store = JSON.parse(localStorage.getItem(KEY)) || store; } catch (e) { /* s
 function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 function cur() { return store.songs[store.current]; }
 function save() { const s = cur(); if (!s) return; s.text = ed.value; s.title = titleEl.value; s.bpm = +bpmEl.value || 75; s.updated = Date.now(); localStorage.setItem(KEY, JSON.stringify(store)); }
-function openSong(id) { store.current = id; const s = cur(); ed.value = s.text || ""; titleEl.value = s.title || ""; bpmEl.value = s.bpm || 75; localStorage.setItem(KEY, JSON.stringify(store)); render(); }
+function openSong(id) { store.current = id; const s = cur(); ed.value = s.text || ""; titleEl.value = s.title || ""; bpmEl.value = s.bpm || 75; localStorage.setItem(KEY, JSON.stringify(store)); render(); if (window.onSongOpened) window.onSongOpened(); }
 function createSong() { const id = newId(); store.songs[id] = { title: "", text: "", bpm: +bpmEl.value || 75, updated: Date.now() }; openSong(id); }
 if (!store.current || !store.songs[store.current]) createSong(); else openSong(store.current);
 let t; function changed() { render(); clearTimeout(t); t = setTimeout(save, 400); }
@@ -403,6 +696,7 @@ function listSongs() {
     del.addEventListener("click", () => {
       if (!confirm('Delete "' + (s.title || "Untitled") + '" from this phone? This can\'t be undone.')) return;
       delete store.songs[id];
+      if (window.forgetAudio) window.forgetAudio(id);
       if (id === store.current) { const ids = Object.keys(store.songs); if (ids.length) openSong(ids[0]); else createSong(); }
       localStorage.setItem(KEY, JSON.stringify(store)); listSongs();
     });
@@ -447,6 +741,406 @@ document.querySelectorAll(".sheet").forEach(s => s.addEventListener("click", e =
 document.getElementById("bSongs").addEventListener("click", () => { save(); listSongs(); document.getElementById("songs").classList.add("open"); });
 document.getElementById("bNew").addEventListener("click", () => { save(); createSong(); closeAll(); ed.focus(); });
 document.getElementById("bHelp").addEventListener("click", () => document.getElementById("help").classList.add("open"));
+// ---------- beat, playback, mumble recording (inserted into writing-pad.html at build) ----------
+// Everything stays on the phone: beats and takes live in IndexedDB, nothing is uploaded.
+const SETTINGS_KEY = "writingPad.settings";
+let settings = { latency: null };
+try { settings = Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}); } catch (e) { /* defaults */ }
+function saveSettings() { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); }
+
+const DB = (() => {
+  let p;
+  const open = () => p || (p = new Promise((res, rej) => {
+    const r = indexedDB.open("writingPad", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("audio");
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  }));
+  const run = (mode, fn) => open().then(db => new Promise((res, rej) => {
+    const tx = db.transaction("audio", mode), req = fn(tx.objectStore("audio"));
+    tx.oncomplete = () => res(req && req.result); tx.onerror = () => rej(tx.error);
+  }));
+  return {
+    get: k => run("readonly", s => s.get(k)),
+    put: (k, v) => run("readwrite", s => s.put(v, k)),
+    del: k => run("readwrite", s => s.delete(k)),
+    delPrefix: pre => run("readwrite", s => { const r = s.openCursor(); r.onsuccess = () => { const c = r.result; if (c) { if (String(c.key).startsWith(pre)) c.delete(); c.continue(); } }; return null; }),
+  };
+})();
+
+let AC = null;
+function audio() {
+  if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
+  if (AC.state !== "running") AC.resume().catch(() => { /* needs a tap first */ });
+  return AC;
+}
+function audioSession(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (e) { /* not supported */ } }
+function decode(bytes) { const c = audio(); return new Promise((res, rej) => c.decodeAudioData(bytes, res, rej)); }
+function latency() {
+  if (settings.latency != null) return settings.latency;
+  return AC ? (AC.outputLatency || 0) + (AC.baseLatency || 0) : 0;
+}
+
+// ---- per-song beat ----
+let beatBuf = null, beatFor = null;
+const $ = id => document.getElementById(id);
+function bpm() { return Math.min(220, Math.max(40, +bpmEl.value || 75)); }
+function barLen() { return 240 / bpm(); }
+function first() { const b = cur().beat; return b ? b.firstBarStart : 0; }
+function totalBars() { return beatBuf ? Math.max(1, Math.floor((beatBuf.duration - first()) / barLen() + 0.25)) : 0; }
+async function loadBeatFor(id) {
+  beatBuf = null; beatFor = id;
+  const s = store.songs[id];
+  if (!s || !s.beat) return;
+  try {
+    const rec = await DB.get("beat:" + id);
+    if (rec && beatFor === id) beatBuf = await decode(rec.bytes.slice(0));
+  } catch (e) { toast("Couldn't reopen this song's beat. Load it again in 🎵 Beat."); }
+  updateBeatUI();
+}
+
+// ---- sections → beat bars ----
+function sectionInfo() {
+  const bars = [];
+  for (const l of model) if (l.words) bars[l.section] = Math.max(bars[l.section] || 0, l.bar + 1);
+  const n = Math.max(bars.length, 1), starts = [], ov = cur().starts || {};
+  for (let s = 0; s < n; s++) starts[s] = ov[s] || (s === 0 ? 1 : starts[s - 1] + (bars[s - 1] || 0));
+  return { bars, starts };
+}
+function cursorPos() {
+  const li = cursorLine();
+  let at = model.find(l => l.i === li && l.words) || model.find(l => l.i >= li && (l.words || l.shape)) || [...model].reverse().find(l => l.words);
+  if (!at) return { section: 0, bar: 0 };
+  if (at.shape) { const nxt = model.find(l => l.i > at.i && l.words); return { section: at.section, bar: nxt && nxt.section === at.section ? nxt.bar : 0 }; }
+  return { section: at.section, bar: at.bar };
+}
+
+// ---- clicks (used when there's no beat, for count-ins, and for sync check) ----
+function click(when, accent) {
+  const c = AC, o = c.createOscillator(), g = c.createGain();
+  o.frequency.value = accent ? 1760 : 1100;
+  g.gain.setValueAtTime(0.0001, when);
+  g.gain.exponentialRampToValueAtTime(accent ? 0.6 : 0.35, when + 0.003);
+  g.gain.exponentialRampToValueAtTime(0.0001, when + 0.07);
+  o.connect(g); g.connect(c.destination); o.start(when); o.stop(when + 0.08);
+}
+
+// ---- transport ----
+let play = null;   // { T0, fromBar, loopBars, srcs: [], timer }
+function T(bar) { return play.T0 + (bar - play.fromBar) * barLen(); }
+function nowBar() {
+  if (!play) return null;
+  let e = AC.currentTime - play.T0;
+  if (e < 0) return play.fromBar - 1;
+  if (play.loopBars) e %= play.loopBars * barLen();
+  return play.fromBar + Math.floor(e / barLen());
+}
+function stopPlay() {
+  if (!play) return;
+  play.srcs.forEach(s => { try { s.stop(); } catch (e) { /* already stopped */ } });
+  clearInterval(play.timer); play = null;
+  setNow(null); updateBeatUI();
+}
+function startPlay({ fromBar, loopBars = 0, countIn = false, take = null }) {
+  stopPlay();
+  const c = audio(), bl = barLen(), start = c.currentTime + 0.12;
+  const T0 = start + (countIn ? bl : 0);
+  play = { T0, fromBar, loopBars, srcs: [], timer: null };
+  if (countIn) for (let k = 0; k < 4; k++) click(start + k * bl / 4, k === 0);
+  if (beatBuf) {
+    const src = c.createBufferSource(); src.buffer = beatBuf; src.connect(c.destination);
+    const off = first() + (fromBar - 1) * bl;
+    if (loopBars) { src.loop = true; src.loopStart = off; src.loopEnd = off + loopBars * bl; }
+    src.start(T0, Math.max(0, off)); play.srcs.push(src);
+    if (!loopBars) src.onended = () => { if (play && play.srcs[0] === src) stopPlay(); };
+  } else {   // click track
+    let next = 0;
+    play.timer = setInterval(() => {
+      while (play && T0 + next * bl / 4 < c.currentTime + 0.2) { click(T0 + next * bl / 4, next % 4 === 0); next++; }
+    }, 25);
+  }
+  if (take && take.buf) {   // play the mumble lined up with the beat
+    const off = take.tb + (fromBar - take.startBar) * bl;
+    if (off >= 0 && off < take.buf.duration) {
+      const s2 = c.createBufferSource(); s2.buffer = take.buf; s2.connect(c.destination);
+      if (loopBars) { s2.loop = true; s2.loopStart = off; s2.loopEnd = Math.min(take.buf.duration, off + loopBars * bl); }
+      s2.start(T0, off); play.srcs.push(s2);
+    }
+  }
+  updateBeatUI();
+  return play;
+}
+
+// ---- highlight the bar being played ----
+let nowEl = null;
+function setNow(el) { if (nowEl && nowEl !== el) nowEl.classList.remove("now"); nowEl = el; if (el) el.classList.add("now"); }
+function tick() {
+  if (play) {
+    const b = nowBar(), si = sectionInfo();
+    let el = null;
+    for (let s = 0; s < si.starts.length; s++) {
+      if (b >= si.starts[s] && b < si.starts[s] + (si.bars[s] || 0)) {
+        el = mirror.querySelector('.ln[data-sec="' + s + '"][data-bar="' + (b - si.starts[s]) + '"]'); break;
+      }
+    }
+    setNow(el);
+    $("beatStatus").textContent = b < play.fromBar ? "count-in…" : (rec ? "● rec · " : "") + "bar " + b + (beatBuf ? " of " + totalBars() : "");
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+// ---- takes (recorded mumbles) ----
+const takes = new Map();   // "songId:section" -> { buf, tb, startBar, barInSection, bars }
+function takeKey(section) { return store.current + ":" + section; }
+async function takeFor(section) {
+  const k = takeKey(section);
+  if (takes.has(k)) return takes.get(k);
+  const meta = (cur().takes || {})[section];
+  if (!meta) return null;
+  try {
+    const r = await DB.get("take:" + k);
+    if (!r) return null;
+    const c = audio(), pcm = new Int16Array(r.pcm), buf = c.createBuffer(1, pcm.length, r.sr), ch = buf.getChannelData(0);
+    for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32767;
+    const t = { ...meta, buf }; takes.set(k, t); return t;
+  } catch (e) { return null; }
+}
+let micOn = true;
+
+// ---- buttons ----
+function blockStartBar() {
+  const p = cursorPos(), si = sectionInfo();
+  return { ...p, beatBar: (si.starts[p.section] || 1) + 4 * Math.floor(p.bar / 4), barInSection: 4 * Math.floor(p.bar / 4) };
+}
+let loopOn = false;
+$("bPlay").addEventListener("click", async () => {
+  if (play && !rec) { stopPlay(); return; }
+  if (rec) return;
+  const p = blockStartBar();
+  const take = micOn ? await takeFor(p.section) : null;
+  startPlay({ fromBar: p.beatBar, loopBars: loopOn ? 4 : 0, take });
+});
+$("bLoop").addEventListener("click", () => { loopOn = !loopOn; updateBeatUI(); if (play && !rec) $("bPlay").click(), $("bPlay").click(); });
+$("bMic").addEventListener("click", () => { micOn = !micOn; updateBeatUI(); });
+$("bBeat").addEventListener("click", () => { updateBeatUI(); $("beatSheet").classList.add("open"); });
+
+function updateBeatUI() {
+  const s = cur(), b = s.beat;
+  $("bPlay").textContent = play && !rec ? "■" : "▶︎";
+  $("bLoop").classList.toggle("on", loopOn);
+  $("bRec").textContent = rec ? "■ Stop" : "● Mumble";
+  $("bRec").classList.toggle("rec", !!rec);
+  const hasTake = Object.keys(s.takes || {}).length > 0;
+  $("bMic").hidden = !hasTake; $("bMic").classList.toggle("on", micOn && hasTake);
+  if (!play) $("beatStatus").textContent = b ? bpm() + " BPM" + (b.key ? " · " + b.key : "") : "click track · " + bpm() + " BPM";
+  const info = $("beatInfo");
+  if (b) {
+    info.textContent = "";
+    info.append(span("", b.name), document.createElement("br"),
+      span("", bpm() + " BPM (detected " + b.detectedBpm + ") · " + (beatBuf ? totalBars() + " bars · " : "loading… · ") +
+        "key guess " + b.key + " (or " + b.relative + ")" + (b.keySure ? "" : ", unsure")));
+  } else info.textContent = "No beat loaded. Without one, ▶︎ and ● Mumble use a click track at the BPM up top.";
+  $("syncInfo").textContent = settings.latency != null ? "delay set: " + Math.round(settings.latency * 1000) + " ms" : "not set yet";
+  renderBeatMap();
+}
+function renderBeatMap() {
+  const box = $("beatMap"), b = cur().beat, frag = document.createDocumentFragment();
+  if (!b || !b.energy || !b.energy.length) { box.replaceChildren(span("small", "Load a beat to see its bars.")); return; }
+  const p = cursorPos(), si = sectionInfo(), start = si.starts[p.section];
+  const lo = Math.min(...b.energy), hi = Math.max(...b.energy);
+  b.energy.slice(0, 160).forEach((e, i) => {
+    const bar = i + 1, chip = document.createElement("button");
+    chip.className = "chip" + (bar === start ? " start" : "");
+    const prev = b.energy.slice(Math.max(0, i - 4), i), avg = prev.length ? prev.reduce((a, x) => a + x, 0) / prev.length : e;
+    chip.textContent = bar + (e - avg >= 3 ? " ▲" : e - avg <= -3 ? " ▼" : "");
+    chip.style.background = "rgba(99,102,241," + (0.08 + 0.5 * (hi > lo ? (e - lo) / (hi - lo) : 0.5)).toFixed(2) + ")";
+    chip.addEventListener("click", () => {
+      const s = cur(); s.starts = s.starts || {}; s.starts[p.section] = bar; save();
+      toast("Section " + (p.section + 1) + " now starts at bar " + bar); updateBeatUI();
+    });
+    frag.appendChild(chip);
+  });
+  box.replaceChildren(frag);
+}
+
+// ---- load / adjust / remove a beat ----
+$("beatFile").addEventListener("change", async e => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f) return;
+  toast("Reading beat…");
+  try {
+    const bytes = await f.arrayBuffer(), buf = await decode(bytes.slice(0));
+    toast("Finding BPM and bars…");
+    await new Promise(r => setTimeout(r, 40));
+    const chans = []; for (let c = 0; c < buf.numberOfChannels; c++) chans.push(buf.getChannelData(c));
+    const a = DSP.analyzeBeat(chans, buf.sampleRate, buf.duration);
+    stopPlay();
+    const s = cur();
+    s.beat = { name: f.name, detectedBpm: a.bpm, firstBarStart: a.firstBarStart, key: a.key.name, relative: a.key.relative, keySure: a.key.sure, energy: a.energy };
+    bpmEl.value = a.bpm; beatBuf = buf; beatFor = store.current;
+    await DB.put("beat:" + store.current, { name: f.name, bytes });
+    save(); render(); updateBeatUI();
+    toast("Beat loaded: " + a.bpm + " BPM, " + totalBars() + " bars");
+  } catch (err) { toast("Couldn't read that file. Try an MP3, WAV or M4A."); }
+});
+$("bHalf").addEventListener("click", () => { bpmEl.value = Math.round(bpm() / 2 * 10) / 10; changed(); updateBeatUI(); });
+$("bDouble").addEventListener("click", () => { bpmEl.value = Math.round(bpm() * 2 * 10) / 10; changed(); updateBeatUI(); });
+$("bTap").addEventListener("click", () => {
+  if (!play || !beatBuf || !cur().beat) { toast("Start the beat with ▶︎ first, then tap on 1"); return; }
+  const heard = AC.currentTime - (AC.outputLatency || latency() / 2);
+  let pos = first() + (play.fromBar - 1) * barLen() + (heard - play.T0);
+  if (play.loopBars) { const L = play.loopBars * barLen(), s0 = first() + (play.fromBar - 1) * barLen(); pos = s0 + (((pos - s0) % L) + L) % L; }
+  const bl = barLen(); cur().beat.firstBarStart = ((pos % bl) + bl) % bl;
+  save(); stopPlay(); updateBeatUI(); toast("Bar 1 lined up to your tap");
+});
+$("bRemoveBeat").addEventListener("click", async () => {
+  if (!cur().beat || !confirm("Remove the beat from this song? Your lyrics and mumbles stay.")) return;
+  stopPlay(); delete cur().beat; beatBuf = null; save();
+  await DB.del("beat:" + store.current); updateBeatUI();
+});
+window.forgetAudio = id => { DB.del("beat:" + id); DB.delPrefix("take:" + id + ":"); };
+window.onSongOpened = () => { stopPlay(); loadBeatFor(store.current); updateBeatUI(); };
+
+// ---- recording ----
+let rec = null;
+async function openMic() {
+  audioSession("play-and-record");
+  try {
+    return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false } });
+  } catch (e) {
+    audioSession("playback");
+    toast("Mic blocked. Allow the microphone for this site (Settings → Apps → Safari)");
+    return null;
+  }
+}
+function capture(stream) {
+  const c = audio(), src = c.createMediaStreamSource(stream), proc = c.createScriptProcessor(4096, 1, 1), chunks = [];
+  proc.onaudioprocess = e => {
+    const t = (typeof e.playbackTime === "number" ? e.playbackTime : c.currentTime) - e.inputBuffer.duration;
+    chunks.push({ t, d: new Float32Array(e.inputBuffer.getChannelData(0)) });
+  };
+  src.connect(proc); proc.connect(c.destination);
+  return {
+    stop() {
+      try { src.disconnect(); proc.disconnect(); } catch (e) { /* ok */ }
+      stream.getTracks().forEach(t => t.stop()); audioSession("playback");
+      if (!chunks.length) return { x: new Float32Array(0), t0: 0, sr: c.sampleRate };
+      const n = chunks.reduce((a, k) => a + k.d.length, 0), x = new Float32Array(n);
+      let o = 0; for (const k of chunks) { x.set(k.d, o); o += k.d.length; }
+      return { x, t0: chunks[0].t, sr: c.sampleRate };
+    },
+  };
+}
+$("bRec").addEventListener("click", async () => {
+  if (rec) { finishRec(); return; }
+  stopPlay();
+  const stream = await openMic(); if (!stream) return;
+  const p = blockStartBar(), cap = capture(stream);
+  const pl = startPlay({ fromBar: p.beatBar, countIn: true });
+  rec = { cap, startBar: p.beatBar, section: p.section, barInSection: p.barInSection, Tstart: pl.T0 };
+  updateBeatUI();
+});
+let lastTake = null;
+function finishRec() {
+  const r = rec; rec = null;
+  const out = r.cap.stop(); stopPlay();
+  if (out.x.length < out.sr * 0.5) { toast("Too short. Try again."); return; }
+  const syl = DSP.syllables(out.x, out.sr);
+  lastTake = { ...r, x: out.x, sr: out.sr, syl, base: r.Tstart - out.t0 + latency(), nudge: 0 };
+  showTake();
+}
+function takeBars(t) {
+  const dur = t.x.length / t.sr, n = Math.max(1, Math.min(32, Math.ceil((dur - (t.base + t.nudge)) / barLen() - 0.1)));
+  const bars = DSP.binBars(t.syl, t.base + t.nudge, barLen(), n);
+  while (bars.length > 1 && !bars[bars.length - 1].length) bars.pop();
+  return bars;
+}
+function showTake() {
+  const t = lastTake, bars = takeBars(t), box = $("takeBars"), frag = document.createDocumentFragment();
+  $("takeInfo").textContent = t.syl.length + " syllables heard · section " + (t.section + 1) + ", starting at bar " + (t.barInSection + 1) + " · " + bpm() + " BPM";
+  bars.forEach((b, i) => {
+    const row = document.createElement("div"); row.className = "tb";
+    row.append(span("k", "Bar " + (t.barInSection + i + 1)), document.createTextNode(b.length ? b.join(" ") + "  (" + b.length + ")" : "— rest"));
+    frag.appendChild(row);
+  });
+  box.replaceChildren(frag);
+  $("nudgeInfo").textContent = "sync " + (t.nudge >= 0 ? "+" : "") + Math.round(t.nudge * 1000) + " ms";
+  $("takeSheet").classList.add("open");
+}
+$("bEarly").addEventListener("click", () => { if (lastTake) { lastTake.nudge -= 0.025; showTake(); } });
+$("bLate").addEventListener("click", () => { if (lastTake) { lastTake.nudge += 0.025; showTake(); } });
+function takeBuffer(t) {
+  const c = audio(), buf = c.createBuffer(1, t.x.length, t.sr); buf.getChannelData(0).set(t.x); return buf;
+}
+$("bHear").addEventListener("click", () => {
+  if (!lastTake) return;
+  if (play) { stopPlay(); $("bHear").textContent = "▶︎ Hear it"; return; }
+  const t = lastTake;
+  startPlay({ fromBar: t.startBar, take: { buf: takeBuffer(t), tb: t.base + t.nudge, startBar: t.startBar } });
+  $("bHear").textContent = "■ Stop";
+});
+$("bDiscard").addEventListener("click", () => { stopPlay(); lastTake = null; closeAll(); });
+$("bInsert").addEventListener("click", async () => {
+  const t = lastTake; if (!t) return;
+  stopPlay();
+  insertShapes(t.section, t.barInSection, takeBars(t));
+  // keep the take so 🎤 can play it while you write
+  const pcm = new Int16Array(t.x.length); for (let i = 0; i < pcm.length; i++) pcm[i] = Math.max(-1, Math.min(1, t.x[i])) * 32767;
+  const s = cur(); s.takes = s.takes || {};
+  const meta = { tb: t.base + t.nudge, startBar: t.startBar, barInSection: t.barInSection };
+  s.takes[t.section] = meta; save();
+  takes.set(takeKey(t.section), { ...meta, buf: takeBuffer(t) });
+  try { await DB.put("take:" + takeKey(t.section), { sr: t.sr, pcm: pcm.buffer }); } catch (e) { toast("Couldn't save the mumble audio, but the shapes are in"); }
+  lastTake = null; micOn = true; closeAll(); updateBeatUI();
+  toast("Mumble shapes inserted. Write under each > line");
+});
+function insertShapes(section, barInSection, bars) {
+  const raw = ed.value.split("\n");
+  const secLines = model.filter(l => (l.words || l.shape) && l.section === section);
+  const lyric = model.filter(l => l.words && l.section === section).sort((a, b) => a.bar - b.bar);
+  const shapeText = b => "> " + (b.length ? b.join(" ") + " (" + b.length + ")" : "— (0)");
+  let lastIdx = secLines.length ? Math.max(...secLines.map(l => l.i)) : raw.length - 1;
+  if (!secLines.length && raw.length && raw[raw.length - 1].trim()) { raw.push(""); lastIdx = raw.length - 1; }
+  // bars beyond the existing lines: add a shape line and a "_" placeholder to write over
+  const extra = [];
+  bars.forEach((b, k) => { if (!lyric[barInSection + k]) extra.push(shapeText(b), "_"); });
+  if (extra.length) {
+    if (!secLines.length && raw.length === 1 && !raw[0].trim()) raw.splice(0, 1, ...extra);
+    else raw.splice(lastIdx + 1, 0, ...extra);
+  }
+  // existing lines: replace the shape line above, or insert one (bottom-up so indexes stay valid)
+  for (let k = bars.length - 1; k >= 0; k--) {
+    const l = lyric[barInSection + k]; if (!l) continue;
+    if (l.i > 0 && /^\s*>/.test(raw[l.i - 1])) raw[l.i - 1] = shapeText(bars[k]);
+    else raw.splice(l.i, 0, shapeText(bars[k]));
+  }
+  ed.value = raw.join("\n"); changed();
+}
+
+// ---- sync check: measure this phone + headphones' audio delay ----
+$("bSync").addEventListener("click", async () => {
+  if (rec || play) { toast("Stop playback first"); return; }
+  const stream = await openMic(); if (!stream) return;
+  const c = audio(), cap = capture(stream), beat = 0.6, start = c.currentTime + 0.4;
+  for (let k = 0; k < 8; k++) click(start + k * beat, k % 4 === 0);
+  $("syncInfo").textContent = "listening… clap on the last 4 clicks";
+  setTimeout(() => {
+    const out = cap.stop(), syl = DSP.syllables(out.x, out.sr);
+    const diffs = [];
+    for (const sy of syl) {
+      const t = out.t0 + sy.t;
+      for (let k = 4; k < 8; k++) { const d = t - (start + k * beat); if (d > -0.15 && d < 0.45) diffs.push(d); }
+    }
+    if (diffs.length < 2) { $("syncInfo").textContent = "didn't hear the claps. Try again, a bit louder"; return; }
+    diffs.sort((a, b) => a - b);
+    settings.latency = Math.max(0, diffs[Math.floor(diffs.length / 2)]); saveSettings();
+    $("syncInfo").textContent = "delay set: " + Math.round(settings.latency * 1000) + " ms";
+  }, (0.4 + 8 * beat + 0.6) * 1000);
+});
+
+bpmEl.addEventListener("input", updateBeatUI);
+window.onSongOpened();
+
 </script>
 </body>
 </html>
