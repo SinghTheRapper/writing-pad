@@ -1,0 +1,1058 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- No network access: footage and audio are processed on this device and never uploaded. Inline script/style only. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111318">
+<title>Clip Factory</title>
+<style>
+:root { --bg: #fafafa; --fg: #16181d; --muted: #6b7280; --line: #e5e7eb; --card: #fff; --accent: #4f46e5; --ok: #15803d; --bad: #b91c1c; }
+@media (prefers-color-scheme: dark) { :root { --bg: #111318; --fg: #e8eaf0; --muted: #9aa0ab; --line: #2a2e37; --card: #191c23; --accent: #a5b4fc; --ok: #4ade80; --bad: #f87171; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 1100px; margin: 0 auto; padding: 18px 16px 60px; display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; }
+@media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+h1 { font-size: 22px; margin: 0 0 4px; } h2 { font-size: 16px; margin: 0 0 8px; }
+.sub, .small { color: var(--muted); font-size: 13px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 0 0 14px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+label.f { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 3px; }
+input, select, textarea { font-size: 14px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); font-family: inherit; }
+textarea { width: 100%; min-height: 110px; }
+button, .filebtn { font-size: 14px; padding: 7px 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; white-space: nowrap; }
+.primary, .filebtn { background: var(--accent); color: #fff; border-color: var(--accent); }
+.filebtn { position: relative; overflow: hidden; } .filebtn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 100px; }
+.clip { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; flex-wrap: wrap; }
+.clip .n { flex: 1; min-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.okc { color: var(--ok); } .badc { color: var(--bad); }
+#stage { position: sticky; top: 12px; align-self: start; }
+canvas { width: 100%; background: #000; border-radius: 10px; display: block; }
+#prog { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin: 8px 0; } #prog div { height: 100%; width: 0; background: var(--accent); }
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 8px 14px; border-radius: 20px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 9; }
+#toast.show { opacity: 1; }
+p { line-height: 1.45; margin: 6px 0; }
+</style>
+</head>
+<body>
+<main>
+<div>
+  <h1>Clip Factory</h1>
+  <p class="sub">Turn one shoot into a music video and a stack of short-form ads. Everything runs on this device; your footage is never uploaded. Use Safari on your Mac for MP4 output (and to play iPhone footage).</p>
+
+  <div class="card">
+    <h2>1 · Song</h2>
+    <div class="row"><label class="filebtn">Load the song (mastered)<input id="songFile" type="file" accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff"></label><span id="songInfo" class="small"></span></div>
+    <div class="row">
+      <label class="f">Song title <input id="title" value=""></label>
+      <label class="f">Artist <input id="artist" value="Singh the Rapper"></label>
+      <label class="f">BPM <input id="bpm" type="number" step="any" style="width:80px"></label>
+      <label class="f">Bar 1 at (s) <input id="bar1" type="number" step="0.01" value="0" style="width:80px"></label>
+      <button id="half">÷2</button><button id="dbl">×2</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>2 · Lyrics (optional)</h2>
+    <p class="small">Paste the lyrics one line per bar, like the Writing Pad ("Copy song" there). Blank lines, &gt; shape lines and _ lines are skipped.</p>
+    <textarea id="lyrics" placeholder="Who's gonna pay it if the song don't blow&#10;..."></textarea>
+    <div class="row"><label class="f">First lyric line is bar <input id="lyricBar" type="number" value="1" min="1" style="width:80px"></label><span id="lyricInfo" class="small"></span></div>
+  </div>
+
+  <div class="card">
+    <h2>3 · Footage</h2>
+    <p class="small">Tip: film or export takes at <b>1080p</b>. Full-song 4K files are too big for a browser to read the audio from. If a take won't sync, type where the song starts in it.</p>
+    <p class="small"><b>Performance takes</b>: filmed while the song played out loud. Each one is synced to the song by listening to its audio. <b>B-roll</b>: short shots with no sync. <b>Cover art</b>: used for the end card, or as the whole video when there's no footage (lyric visualizer).</p>
+    <div class="row">
+      <label class="filebtn">+ Performance takes<input id="takeFiles" type="file" accept="video/*" multiple></label>
+      <label class="filebtn">+ B-roll<input id="brollFiles" type="file" accept="video/*" multiple></label>
+      <label class="filebtn">Cover art<input id="coverFile" type="file" accept="image/*"></label>
+    </div>
+    <div id="clips"></div>
+  </div>
+
+  <div class="card">
+    <h2>Look (color grade)</h2>
+    <p class="small">Auto-match makes every clip look like the same camera (iPhone, 5D and AI scenes alike) by matching each one's exposure and colors to a reference clip. Then a look grades everything the same way.</p>
+    <div class="row">
+      <label class="f">Match colors to <select id="matchRef"><option value="off">off</option></select></label>
+      <label class="f">Match strength <input id="matchAmt" type="range" min="0" max="1" step="0.05" value="0.8" style="width:90px"></label>
+      <label class="f">Look <select id="look"><option value="0">none</option><option value="1" selected>Warm film</option><option value="2">Teal &amp; orange</option><option value="3">Night blue</option><option value="4">Golden hour</option><option value="5">Black &amp; white</option><option value="6">Faded vintage</option></select></label>
+      <label class="f">Strength <input id="lookAmt" type="range" min="0" max="1" step="0.05" value="0.8" style="width:100px"></label>
+      <label class="f">Grain <input id="grain" type="range" min="0" max="1" step="0.05" value="0.3" style="width:100px"></label>
+      <label class="f">Vignette <input id="vig" type="range" min="0" max="1" step="0.05" value="0.35" style="width:100px"></label>
+      <button id="lookPrev">Show a frame</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>4 · One video</h2>
+    <div class="row">
+      <label class="f">Format <select id="aspect"><option value="9:16">9:16 TikTok / Shorts / Reels</option><option value="16:9">16:9 YouTube</option><option value="1:1">1:1 square</option></select></label>
+      <label class="f">Start at bar <input id="startBar" type="number" value="1" min="1" style="width:70px"></label>
+      <label class="f">Length (bars, 0 = to the end) <input id="lenBars" type="number" value="8" min="0" style="width:70px"></label>
+      <label class="f">Cut every <select id="cut"><option value="2">2 beats</option><option value="4" selected>1 bar</option><option value="8">2 bars</option><option value="16">4 bars</option></select></label>
+      <label class="f">B-roll <select id="broll"><option value="0">none</option><option value="0.2">a little</option><option value="0.35" selected>some</option><option value="0.5">half</option></select></label>
+      <label class="f">Captions <select id="capStyle"><option value="karaoke">Big, word by word</option><option value="subtitle">Subtitle</option><option value="none">None</option></select></label>
+    </div>
+    <div class="row">
+      <label class="f" style="flex:1">Opening hook text (first 2.5 s) <input id="hook" placeholder="POV: the song you wrote at 3am" style="width:100%"></label>
+      <label class="f" style="flex:1">End card <input id="endCard" placeholder="Out now · Singh the Rapper" style="width:100%"></label>
+    </div>
+    <div class="row"><button id="preview">▶︎ Preview</button><button id="render" class="primary">● Render video</button><button id="stop">■ Stop</button><span id="status" class="small"></span></div>
+  </div>
+
+  <div class="card">
+    <h2>6 · AI scenes</h2>
+    <p class="small">Plan AI-generated shots sized to your song's bars, from your lyrics and the song's energy. Generate each clip in any AI video tool (free tiers to start), then add the clips here in scene order. Each one plays on its bars, under the same captions and color look. Uncheck a scene to keep performance footage there.</p>
+    <div class="row">
+      <label class="f">Style <select id="aiStyle">
+        <option value="Anime style, cel-shaded, cinematic lighting, detailed backgrounds, film-like color.">Anime</option>
+        <option value="Live-action cinematic, shot on 35mm film, shallow depth of field, natural light.">Live-action cinematic</option>
+        <option value="Moody cinematic film, low-key lighting, deep shadows, neon accents, light rain.">Moody film</option>
+        <option value="Dreamy hand-painted animation, soft watercolor textures, warm light.">Dreamy painted</option>
+        <option value="Stylized 3D animated film, soft global illumination, expressive character.">3D animated</option>
+        <option value="custom">Custom…</option></select></label>
+      <label class="f" style="flex:1">Custom style <input id="aiCustom" placeholder="only used when Style is Custom" style="width:100%"></label>
+    </div>
+    <div class="row">
+      <label class="f" style="flex:1">Main character (keep it identical every time) <input id="aiChar" placeholder="e.g. a young man with a short beard, black hoodie, silver chain" style="width:100%"></label>
+      <label class="f" style="flex:1">World / setting <input id="aiWorld" placeholder="e.g. a rainy city at night, neon signs, empty streets" style="width:100%"></label>
+    </div>
+    <div class="row">
+      <label class="f">Scene length <select id="aiBars"><option value="1">1 bar</option><option value="2" selected>2 bars</option><option value="4">4 bars</option></select></label>
+      <label class="f">Your generator's max clip <select id="aiMax"><option value="5">5 s</option><option value="8" selected>8 s</option><option value="10">10 s</option></select></label>
+      <label class="f">Bars to plan <select id="aiRange"><option value="section">the range in section 4</option><option value="song">the whole song</option></select></label>
+    </div>
+    <div class="row">
+      <button id="aiMake" class="primary">Make scene list</button><button id="aiCopy">Copy prompts</button><button id="aiClaude">Copy for Claude</button>
+      <label class="filebtn">+ AI clips (in scene order)<input id="aiFiles" type="file" accept="video/*" multiple></label>
+    </div>
+    <div id="scenes"></div>
+  </div>
+
+  <div class="card">
+    <h2>5 · Ad variants</h2>
+    <p class="small">Renders every combination below with a name like <code>SONG-H2-S9-P-V1</code> (hook 2, starting bar 9, performance first shot, version 1), plus a CSV listing each one, for naming your ads and comparing results. Keep this tab in front while it renders: videos record in real time.</p>
+    <label class="f">Hooks (one per line)<textarea id="vHooks" style="min-height:70px" placeholder="POV: the song you wrote at 3am&#10;this one's for the late nights"></textarea></label>
+    <div class="row">
+      <label class="f">Start bars (comma separated) <input id="vSections" value="9" style="width:120px"></label>
+      <label class="f">First shot <select id="vFirst"><option value="take">performance</option><option value="broll">b-roll</option><option value="both">both</option></select></label>
+      <label class="f">Versions per combo <input id="vVersions" type="number" value="1" min="1" max="3" style="width:60px"></label>
+      <span id="vCount" class="small"></span>
+    </div>
+    <div class="row"><button id="renderAll" class="primary">● Render all variants</button></div>
+  </div>
+</div>
+
+<div id="stage">
+  <canvas id="cv" width="1080" height="1920"></canvas>
+  <div id="prog"><div></div></div>
+  <p class="small" id="stageInfo">Preview shows here. Renders download as they finish.</p>
+</div>
+</main>
+<div id="toast"></div>
+<script>
+"use strict";
+// ---------- dsp (pure functions; tested in node by tools/test_dsp.js) ----------
+// Beat analysis: tempo, beat phase, downbeat, key, per-bar energy.
+// Voice analysis: syllable nuclei, stress, held notes, binning into bars.
+const DSP = (() => {
+  function mono(channels) {
+    const n = channels[0].length, out = new Float32Array(n);
+    for (const ch of channels) for (let i = 0; i < n; i++) out[i] += ch[i] / channels.length;
+    return out;
+  }
+  function decimate(x, sr, target) {   // anti-alias low-pass (2 biquads), then boxcar + integer decimation
+    const f = Math.max(1, Math.round(sr / target));
+    if (f > 1) { const fc = 0.42 * sr / f; x = biquad(biquad(x, sr, "lp", fc), sr, "lp", fc); }
+    const n = Math.floor(x.length / f), y = new Float32Array(n);
+    for (let i = 0; i < n; i++) { let s = 0; for (let k = 0; k < f; k++) s += x[i * f + k]; y[i] = s / f; }
+    return { x: y, sr: sr / f };
+  }
+  const fftCache = new Map();
+  function fftSetup(n) {
+    if (fftCache.has(n)) return fftCache.get(n);
+    const rev = new Uint32Array(n), bits = Math.log2(n);
+    for (let i = 0; i < n; i++) { let r = 0; for (let b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b); rev[i] = r; }
+    const cos = new Float32Array(n / 2), sin = new Float32Array(n / 2), win = new Float32Array(n);
+    for (let i = 0; i < n / 2; i++) { cos[i] = Math.cos(2 * Math.PI * i / n); sin[i] = -Math.sin(2 * Math.PI * i / n); }
+    for (let i = 0; i < n; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / n);
+    const s = { rev, cos, sin, win }; fftCache.set(n, s); return s;
+  }
+  function fftMag(frame, n, out) {   // magnitude spectrum of a Hann-windowed frame (bins 0..n/2)
+    const { rev, cos, sin, win } = fftSetup(n), re = new Float32Array(n), im = new Float32Array(n);
+    for (let i = 0; i < n; i++) re[rev[i]] = (frame[i] || 0) * win[i];
+    for (let size = 2; size <= n; size <<= 1) {
+      const half = size >> 1, step = n / size;
+      for (let i = 0; i < n; i += size) for (let j = 0; j < half; j++) {
+        const k = j * step, tr = re[i + j + half] * cos[k] - im[i + j + half] * sin[k], ti = re[i + j + half] * sin[k] + im[i + j + half] * cos[k];
+        re[i + j + half] = re[i + j] - tr; im[i + j + half] = im[i + j] - ti; re[i + j] += tr; im[i + j] += ti;
+      }
+    }
+    for (let i = 0; i <= n / 2; i++) out[i] = Math.hypot(re[i], im[i]);
+    return out;
+  }
+  // Onset envelopes (spectral flux, all bins and low bins for kicks) + chroma, from the first maxSec seconds
+  function spectra(x, sr, maxSec = 90) {
+    const n = 1024, hop = 256, len = Math.min(x.length, Math.floor(maxSec * sr)), frames = Math.max(0, Math.floor((len - n) / hop));
+    const flux = new Float32Array(frames), low = new Float32Array(frames), chroma = new Float64Array(12);
+    let prev = new Float32Array(n / 2 + 1), cur = new Float32Array(n / 2 + 1);
+    const binHz = sr / n, lowBins = Math.max(2, Math.round(150 / binHz));
+    const pc = new Int8Array(n / 2 + 1).fill(-1);
+    for (let b = 1; b <= n / 2; b++) { const f = b * binHz; if (f >= 55 && f <= 2000) pc[b] = ((Math.round(12 * Math.log2(f / 440)) % 12) + 12 + 9) % 12; }
+    const frame = new Float32Array(n);
+    for (let t = 0; t < frames; t++) {
+      frame.set(x.subarray(t * hop, t * hop + n));
+      fftMag(frame, n, cur);
+      let s = 0, sl = 0;
+      for (let b = 1; b <= n / 2; b++) {
+        const d = Math.log1p(100 * cur[b]) - Math.log1p(100 * prev[b]);
+        if (d > 0) { s += d; if (b <= lowBins) sl += d; }
+      }
+      flux[t] = s; low[t] = sl;
+      const tmp = prev; prev = cur; cur = tmp;
+    }
+    return { flux, low, chroma, frameRate: sr / hop, frameDelay: n / 2 / sr };   // frame t is centered at t*hop + n/2
+  }
+  // Chroma (energy per pitch class) with a long FFT so low notes resolve to the right semitone
+  function chromaOf(x, sr, maxSec = 60) {
+    const n = 4096, hop = 2048, len = Math.min(x.length, Math.floor(maxSec * sr)), frames = Math.max(0, Math.floor((len - n) / hop));
+    const chroma = new Float64Array(12), mag = new Float32Array(n / 2 + 1), frame = new Float32Array(n), binHz = sr / n;
+    const pc = new Int8Array(n / 2 + 1).fill(-1);
+    for (let b = 1; b <= n / 2; b++) { const f = b * binHz; if (f >= 65 && f <= 2100) pc[b] = ((Math.round(12 * Math.log2(f / 440)) % 12) + 12 + 9) % 12; }
+    for (let t = 0; t < frames; t++) {
+      frame.set(x.subarray(t * hop, t * hop + n)); fftMag(frame, n, mag);
+      // keep only tonal peaks: a bin counts if it stands out from its +-12-bin neighborhood (drums are broadband)
+      let acc = 0; const W = 12;
+      for (let b = 1; b <= Math.min(W, n / 2); b++) acc += mag[b];
+      for (let b = 1; b <= n / 2; b++) {
+        if (b + W <= n / 2) acc += mag[b + W];
+        if (b - W - 1 >= 1) acc -= mag[b - W - 1];
+        const cnt = Math.min(n / 2, b + W) - Math.max(1, b - W) + 1, floor = acc / cnt;
+        if (pc[b] >= 0 && mag[b] > 2 * floor && mag[b] >= mag[b - 1] && mag[b] >= (mag[b + 1] || 0)) {
+          const r = mag[b] - 2 * floor; chroma[pc[b]] += r * r;
+        }
+      }
+    }
+    return chroma;
+  }
+  function normalizeEnv(env, fr) {   // subtract a moving average (~0.4 s), half-wave rectify
+    const w = Math.max(1, Math.round(0.4 * fr)), out = new Float32Array(env.length);
+    let acc = 0;
+    for (let i = 0; i < env.length; i++) {
+      acc += env[i]; if (i >= w) acc -= env[i - w];
+      out[i] = Math.max(0, env[i] - acc / Math.min(i + 1, w));
+    }
+    return out;
+  }
+  function tempo(env, fr, prefer = 80) {
+    const e = normalizeEnv(env, fr), minLag = Math.floor(60 * fr / 200), maxLag = Math.ceil(60 * fr / 50);
+    const ac = new Float64Array(maxLag * 2 + 2);
+    for (let lag = minLag; lag <= Math.min(maxLag * 2, e.length - 1); lag++) {
+      let s = 0; for (let i = lag; i < e.length; i++) s += e[i] * e[i - lag]; ac[lag] = s / (e.length - lag);
+    }
+    let best = -1, bestLag = minLag;
+    for (let lag = minLag; lag <= maxLag; lag++) {
+      const bpm = 60 * fr / lag, prior = Math.exp(-0.5 * Math.pow(Math.log2(bpm / prefer) / 0.9, 2));
+      const score = (ac[lag] + 0.5 * (ac[2 * lag] || 0)) * prior;
+      if (score > best) { best = score; bestLag = lag; }
+    }
+    const a = ac[bestLag - 1] || 0, b = ac[bestLag], c = ac[bestLag + 1] || 0, den = a - 2 * b + c;
+    const lag = bestLag + (den !== 0 ? 0.5 * (a - c) / den : 0);
+    let bpm = 60 * fr / lag;
+    if (bpm > 125) bpm /= 2; else if (bpm < 55) bpm *= 2;
+    return Math.round(bpm * 10) / 10;
+  }
+  function interp(e, pos) { const i = Math.floor(pos), f = pos - i; return (e[i] || 0) * (1 - f) + (e[i + 1] || 0) * f; }
+  // Beat phase, downbeat (the beat with the most kick energy), and where bar 1 starts (seconds)
+  function grid(flux, low, fr, bpm, duration, delay = 0) {
+    const e = normalizeEnv(flux, fr), period = 60 * fr / bpm;
+    let best = -1, phase = 0;
+    for (let p = 0; p < period; p += 0.5) {
+      let s = 0; for (let t = p; t < e.length; t += period) s += interp(e, t);
+      if (s > best) { best = s; phase = p; }
+    }
+    // downbeat: the beat with the most kick energy plus the most "new sound" energy (crashes, chord changes)
+    const l = normalizeEnv(low, fr), kick = [0, 0, 0, 0], all = [0, 0, 0, 0];
+    for (let k = 0, t = phase; t < l.length; k++, t += period) { kick[k % 4] += interp(l, t); all[k % 4] += interp(e, t); }
+    const mk = Math.max(...kick) || 1, ma = Math.max(...all) || 1;
+    const score = kick.map((v, j) => v / mk + all[j] / ma);
+    const down = score.indexOf(Math.max(...score));
+    const beatSec = 60 / bpm, barLen = 4 * beatSec;
+    let first = (phase + down * period) / fr + delay;
+    first -= Math.floor(first / barLen) * barLen;   // earliest bar line at or after 0 s
+    const bars = Math.max(1, Math.floor((duration - first) / barLen + 0.25));
+    return { firstBarStart: first, barLen, bars };
+  }
+  const MAJ = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+  const MIN = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+  const NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+  function key(chroma) {
+    const corr = (prof, r) => {
+      let mx = 0, my = 0; for (let i = 0; i < 12; i++) { mx += chroma[i]; my += prof[i]; } mx /= 12; my /= 12;
+      let sxy = 0, sxx = 0, syy = 0;
+      for (let i = 0; i < 12; i++) { const a = chroma[(i + r) % 12] - mx, b = prof[i] - my; sxy += a * b; sxx += a * a; syy += b * b; }
+      return sxy / Math.sqrt(sxx * syy || 1);
+    };
+    const all = [];
+    for (let r = 0; r < 12; r++) { all.push({ name: NAMES[r] + " major", c: corr(MAJ, r) }); all.push({ name: NAMES[r] + " minor", c: corr(MIN, r) }); }
+    all.sort((a, b) => b.c - a.c);
+    const r = NAMES.indexOf(all[0].name.split(" ")[0]), minor = all[0].name.endsWith("minor");
+    const relative = minor ? NAMES[(r + 3) % 12] + " major" : NAMES[(r + 9) % 12] + " minor";
+    return { name: all[0].name, relative, sure: all[0].c - all[1].c > 0.05 && all[0].c > 0.5 };
+  }
+  function barEnergy(x, sr, g) {
+    const out = [];
+    for (let b = 0; b < g.bars; b++) {
+      const s = Math.floor((g.firstBarStart + b * g.barLen) * sr), e = Math.min(x.length, Math.floor(s + g.barLen * sr));
+      let acc = 0; for (let i = s; i < e; i++) acc += x[i] * x[i];
+      out.push(Math.round(10 * Math.log10(acc / Math.max(1, e - s) + 1e-10) * 10) / 10);
+    }
+    return out;
+  }
+  function analyzeBeat(channels, sampleRate, duration) {
+    const d = decimate(mono(channels), sampleRate, 11025);
+    const sp = spectra(d.x, d.sr);
+    const bpm = tempo(sp.flux, sp.frameRate);
+    const g = grid(sp.flux, sp.low, sp.frameRate, bpm, duration, sp.frameDelay);
+    const energy = barEnergy(d.x, d.sr, g);
+    return { bpm, ...g, key: key(chromaOf(d.x, d.sr)), energy };
+  }
+
+  // ---- voice ----
+  function biquad(x, sr, type, f0, q = 0.707) {   // RBJ cookbook
+    const w = 2 * Math.PI * f0 / sr, cw = Math.cos(w), al = Math.sin(w) / (2 * q);
+    let b0, b1, b2;
+    if (type === "lp") { b0 = (1 - cw) / 2; b1 = 1 - cw; b2 = (1 - cw) / 2; } else { b0 = (1 + cw) / 2; b1 = -(1 + cw); b2 = (1 + cw) / 2; }
+    const a0 = 1 + al, a1 = -2 * cw, a2 = 1 - al, y = new Float32Array(x.length);
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (let i = 0; i < x.length; i++) {
+      const v = (b0 * x[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2) / a0;
+      x2 = x1; x1 = x[i]; y2 = y1; y1 = v; y[i] = v;
+    }
+    return y;
+  }
+  // Syllable nuclei: peaks in the voice-band loudness, at least 3 dB above the dip before them
+  function syllables(x, sr) {
+    const d = decimate(x, sr, 11025);
+    const v = biquad(biquad(d.x, d.sr, "hp", 250), d.sr, "lp", 2500);
+    const hop = Math.round(0.005 * d.sr), win = Math.round(0.02 * d.sr), n = Math.max(0, Math.floor((v.length - win) / hop));
+    const db = new Float32Array(n);
+    for (let i = 0; i < n; i++) { let s = 0; for (let k = 0; k < win; k++) { const a = v[i * hop + k]; s += a * a; } db[i] = 10 * Math.log10(s / win + 1e-12); }
+    const sm = new Float32Array(n);
+    for (let i = 0; i < n; i++) { let s = 0, c = 0; for (let k = -3; k <= 3; k++) if (db[i + k] !== undefined) { s += db[i + k]; c++; } sm[i] = s / c; }
+    const sorted = Array.from(sm).sort((a, b) => a - b);
+    if (!sorted.length) return [];
+    const floor = sorted[Math.floor(sorted.length * 0.1)], top = sorted[Math.floor(sorted.length * 0.995)];
+    const thr = floor + 0.4 * (top - floor), dt = hop / d.sr, minGap = Math.round(0.08 / dt);
+    const peaks = [];
+    let dip = Infinity;
+    for (let i = 1; i < n - 1; i++) {
+      dip = Math.min(dip, sm[i]);
+      if (sm[i] >= sm[i - 1] && sm[i] > sm[i + 1] && sm[i] > thr) {
+        const last = peaks[peaks.length - 1];
+        if (last && (i - last.i < minGap || Math.min(sm[i], last.db) - dip < 3)) { if (sm[i] > last.db) { last.i = i; last.db = sm[i]; } }
+        else peaks.push({ i, db: sm[i] });
+        dip = Infinity;
+      }
+    }
+    // time = the syllable's onset (walk back from the peak to 6 dB below it), duration = onset until 10 dB below the peak
+    const onsets = peaks.map((p, k) => {
+      const lim = k > 0 ? peaks[k - 1].i : 0;
+      let a = p.i; while (a > lim && sm[a - 1] > p.db - 6) a--;
+      return a;
+    });
+    return peaks.map((p, k) => {
+      const stop = k + 1 < peaks.length ? onsets[k + 1] : n;
+      let j = p.i; while (j < stop && sm[j] > p.db - 10) j++;
+      return { t: onsets[k] * dt, db: p.db, dur: (j - onsets[k]) * dt };
+    });
+  }
+  // Put syllables into bars. t0 = time of the first bar line in the take's clock, barLen in seconds.
+  function binBars(syl, t0, barLen, nBars) {
+    const beat = barLen / 4, bars = Array.from({ length: nBars }, () => []);
+    const tol = 0.12 * beat;   // landing slightly early on a bar line still counts for that bar
+    const idx = syl.map(s => Math.floor((s.t - t0 + tol) / barLen));
+    // pickup rule: a phrase that starts in the last half beat of a bar and continues into the next belongs to the next bar
+    for (let k = 0; k < syl.length; k++) {
+      const startsPhrase = k === 0 || syl[k].t - syl[k - 1].t > 0.75 * beat;
+      if (!startsPhrase) continue;
+      let j = k; while (j + 1 < syl.length && syl[j + 1].t - syl[j].t <= 0.75 * beat && idx[j + 1] === idx[k]) j++;
+      const nextInNext = j + 1 < syl.length && idx[j + 1] === idx[k] + 1 && syl[j + 1].t - syl[j].t <= 0.75 * beat;
+      const barEnd = t0 + (idx[k] + 1) * barLen - tol;
+      if (nextInNext && barEnd - syl[k].t <= beat / 2) for (let m = k; m <= j; m++) idx[m]++;
+    }
+    syl.forEach((s, k) => { if (idx[k] >= 0 && idx[k] < nBars) bars[idx[k]].push(s); });
+    return bars.map(b => {
+      if (!b.length) return [];
+      const med = b.map(s => s.db).sort((a, c) => a - c)[Math.floor((b.length - 1) / 2)];
+      const loud = b.reduce((m, s) => (s.db > m.db ? s : m), b[0]);
+      return b.map(s => (s === loud || s.db >= med + 2 || s.dur >= 0.6 * beat ? "DA" : "da") + (s.dur >= beat ? "~" : ""));
+    });
+  }
+  return { mono, decimate, fftMag, spectra, tempo, grid, key, barEnergy, analyzeBeat, biquad, syllables, binBars };
+})();
+// ---------- end dsp ----------
+
+// ---------- Clip Factory core (pure functions; tested in node by tools/test_clipfactory.js) ----------
+const CF = (() => {
+  // ---- complex FFT (in place, radix-2) ----
+  function fft(re, im, inverse = false) {
+    const n = re.length;
+    for (let i = 1, j = 0; i < n; i++) {
+      let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit;
+      if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+    }
+    for (let size = 2; size <= n; size <<= 1) {
+      const ang = (inverse ? 2 : -2) * Math.PI / size, wr = Math.cos(ang), wi = Math.sin(ang), half = size >> 1;
+      for (let i = 0; i < n; i += size) {
+        let cr = 1, ci = 0;
+        for (let j = 0; j < half; j++) {
+          const a = i + j, b = a + half, tr = re[b] * cr - im[b] * ci, ti = re[b] * ci + im[b] * cr;
+          re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+          const nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr;
+        }
+      }
+    }
+    if (inverse) for (let i = 0; i < n; i++) { re[i] /= n; im[i] /= n; }
+  }
+  // ---- sync: where does the song start inside a camera take? ----
+  // Onset envelope at 100 frames/s: band-limited loudness, then its rise (transients line up across mics and speakers)
+  function onsetEnv(x, sr) {
+    const hop = Math.round(sr / 100), n = Math.floor(x.length / hop), e = new Float32Array(n);
+    // crude band-limit: difference of two moving averages (~150 Hz to ~4 kHz)
+    let prevDb = -100;
+    for (let f = 0; f < n; f++) {
+      let s = 0, last = 0;
+      for (let i = f * hop; i < (f + 1) * hop; i++) { const v = x[i] - last; last = x[i]; s += v * v; }
+      const d = 10 * Math.log10(s / hop + 1e-12);
+      e[f] = Math.max(0, d - prevDb); prevDb = d;
+    }
+    return e;
+  }
+  function zscore(x) {
+    let m = 0; for (const v of x) m += v; m /= Math.max(1, x.length);
+    let sd = 0; for (const v of x) sd += (v - m) * (v - m); sd = Math.sqrt(sd / Math.max(1, x.length)) || 1;
+    const out = new Float32Array(x.length); for (let i = 0; i < x.length; i++) out[i] = (x[i] - m) / sd; return out;
+  }
+  function pad(x, n, value) { const out = new Float32Array(x.length + 2 * n).fill(value); out.set(x, n); return out; }
+  // Slow loudness envelope at 100 frames/s (0.4 s smoothing), silence kept: it marks where the song starts and
+  // where sections change, which repeating loops can't fake
+  function loudEnv(x, sr) {
+    const hop = Math.round(sr / 100), n = Math.floor(x.length / hop), d = new Float32Array(n);
+    for (let f = 0; f < n; f++) { let s = 0; for (let i = f * hop; i < (f + 1) * hop; i++) s += x[i] * x[i]; d[f] = Math.max(-60, 10 * Math.log10(s / hop + 1e-12)); }
+    const w = 20, sm = new Float32Array(n), pre = new Float64Array(n + 1);   // centered 0.4 s average via prefix sums
+    for (let i = 0; i < n; i++) pre[i + 1] = pre[i] + d[i];
+    for (let i = 0; i < n; i++) { const a = Math.max(0, i - w), b = Math.min(n, i + w + 1); sm[i] = (pre[b] - pre[a]) / (b - a); }
+    return sm;
+  }
+  // cross-correlation c[k] = sum_i a[i] * b[i + k], for k = -(a.length-1) .. b.length-1, via FFT
+  function xcorr(a, b) {
+    let n = 1; while (n < a.length + b.length) n <<= 1;
+    const ar = new Float64Array(n), ai = new Float64Array(n), br = new Float64Array(n), bi = new Float64Array(n);
+    ar.set(a); br.set(b); fft(ar, ai); fft(br, bi);
+    for (let i = 0; i < n; i++) { const r = br[i] * ar[i] + bi[i] * ai[i], im = bi[i] * ar[i] - br[i] * ai[i]; ar[i] = r; ai[i] = im; }
+    fft(ar, ai, true);
+    return k => ar[(k + n) % n];
+  }
+  function prefix(x) { const s1 = new Float64Array(x.length + 1), s2 = new Float64Array(x.length + 1); for (let i = 0; i < x.length; i++) { s1[i + 1] = s1[i] + x[i]; s2[i + 1] = s2[i] + x[i] * x[i]; } return { s1, s2 }; }
+  // Pearson correlation of a[i] with b[i + k] over their overlap, for every lag, via FFT + prefix sums
+  function pearson(a, b) {
+    const c = xcorr(a, b), pa = prefix(a), pb = prefix(b);
+    return k => {
+      const i0 = Math.max(0, -k), i1 = Math.min(a.length, b.length - k), n = i1 - i0; if (n < 2) return { r: 0, n: 0 };
+      const sa = pa.s1[i1] - pa.s1[i0], sa2 = pa.s2[i1] - pa.s2[i0], sb = pb.s1[i1 + k] - pb.s1[i0 + k], sb2 = pb.s2[i1 + k] - pb.s2[i0 + k];
+      const den = Math.sqrt(Math.max(1e-12, (sa2 - sa * sa / n) * (sb2 - sb * sb / n)));
+      return { r: (c(k) - sa * sb / n) / den, n };
+    };
+  }
+  // Returns { offset (seconds: clipTime = songTime + offset), confidence 0..1 }
+  function syncOffset(song, songSr, clip, clipSr) {
+    // The camera hears silence before you press play and after the song ends, so pad the song with silence
+    // on both sides: the moment the music kicks in is the strongest clue there is.
+    const obRaw = onsetEnv(clip, clipSr), P = Math.min(obRaw.length, 6000);
+    const oa = zscore(pad(onsetEnv(song, songSr), P, 0)), ob = zscore(obRaw);
+    const la = zscore(pad(loudEnv(song, songSr), P, -60)), lb = zscore(loudEnv(clip, clipSr));
+    const po = pearson(oa, ob), pl = pearson(la, lb), maxN = Math.min(oa.length, ob.length), minN = Math.min(500, Math.floor(maxN * 0.5));
+    // stage 1, region: the loudness shape (song start, sections) can't be faked by a repeating beat; longer overlaps count more
+    let best = -Infinity, coarse = 0;
+    for (let k = -(oa.length - 1); k <= ob.length - 1; k++) {
+      const l = pl(k); if (l.n < minN) continue;
+      const v = l.r * Math.sqrt(l.n / maxN);
+      if (v > best) { best = v; coarse = k; }
+    }
+    // stage 2, exact frame: the drum hits, within half a second of the region
+    let bestK = coarse, bestR = -Infinity;
+    for (let k = coarse - 50; k <= coarse + 50; k++) { const o = po(k); if (o.n >= minN && o.r > bestR) { bestR = o.r; bestK = k; } }
+    if (bestR < 0.1) bestK = coarse;
+    const y0 = po(bestK - 1).r, y1 = po(bestK).r, y2 = po(bestK + 1).r, den = y0 - 2 * y1 + y2;
+    const frac = den !== 0 ? Math.max(-0.5, Math.min(0.5, 0.5 * (y0 - y2) / den)) : 0;
+    // confidence: both signals have to agree
+    return { offset: (bestK + frac + P) / 100, confidence: Math.max(0, Math.min(1, Math.min(y1 * 1.4, pl(bestK).r))) };
+  }
+  // ---- lyrics on the bar grid ----
+  function syllables(word) {
+    const w = word.toLowerCase().replace(/[^a-z]/g, "");
+    if (!w) return /\d/.test(word) ? 2 : 1;
+    let n = (w.match(/[aeiouy]+/g) || []).length;
+    if (w.endsWith("e") && n > 1 && !/(le|ee|ye)$/.test(w)) n -= 1;
+    return Math.max(n, 1);
+  }
+  // text: one line per bar (Writing Pad style). Blank lines, > shape lines and _ placeholders don't take a bar.
+  function lyricTimeline(text, bpm, firstBarStart, lyricStartBar) {
+    const barLen = 240 / bpm, out = [];
+    const lines = text.split("\n").map(l => l.replace(/\(AI\)/gi, "").trim()).filter(l => l && !/^>/.test(l) && !/^_+$/.test(l));
+    lines.forEach((line, k) => {
+      const bar = lyricStartBar + k, t0 = firstBarStart + (bar - 1) * barLen, t1 = t0 + barLen;
+      const ws = line.split(/\s+/).filter(Boolean), syl = ws.map(syllables), total = syl.reduce((a, b) => a + b, 0) || 1;
+      const start = t0 + 0.02 * barLen, span = 0.9 * barLen; let acc = 0;
+      out.push({ bar, t0, t1, text: line, words: ws.map((w, i) => { const a = start + span * acc / total; acc += syl[i]; return { w, t0: a, t1: start + span * acc / total }; }) });
+    });
+    return out;
+  }
+  function barTime(bar, bpm, firstBarStart) { return firstBarStart + (bar - 1) * 240 / bpm; }
+  // ---- cut plan ----
+  function rng(seed) { let s = (seed * 2654435761) % 2147483647 || 1; return () => ((s = (s * 16807) % 2147483647) / 2147483647); }
+  // segStart/segEnd in song seconds; cutBeats: beats per shot; takes/brolls: arrays of { duration }
+  function cutPlan({ segStart, segEnd, bpm, firstBarStart, cutBeats, takes, brolls, brollRatio, seed, firstShot = "take" }) {
+    const beat = 60 / bpm, r = rng(seed), plan = [];
+    // first grid line at or after segStart
+    let t = segStart, k0 = Math.ceil((segStart - firstBarStart) / (cutBeats * beat) - 1e-6);
+    let next = firstBarStart + k0 * cutBeats * beat; if (next - t < 0.5 * beat) next += cutBeats * beat;
+    let lastTake = -1, lastB = -1, i = 0;
+    while (t < segEnd - 1e-6) {
+      const t1 = Math.min(segEnd, next);
+      let src;
+      const wantB = brolls.length && (i === 0 ? firstShot === "broll" : (takes.length === 0 || r() < brollRatio));
+      if (wantB || !takes.length) {
+        let bi = Math.floor(r() * brolls.length);
+        if (brolls.length > 1 && bi === lastB) bi = (bi + 1) % brolls.length;   // don't show the same b-roll twice in a row
+        lastB = bi;
+        const d = brolls[bi] ? brolls[bi].duration : 0, len = t1 - t;
+        src = brolls.length ? { type: "broll", idx: bi, inPoint: Math.max(0, r() * Math.max(0, d - len - 0.1)) } : { type: "none" };
+      } else {
+        let ti = Math.floor(r() * takes.length);
+        if (takes.length > 1 && ti === lastTake) ti = (ti + 1 + Math.floor(r() * (takes.length - 1))) % takes.length;
+        lastTake = ti; lastB = -1; src = { type: "take", idx: ti };
+      }
+      plan.push({ t0: t, t1, ...src });
+      t = t1; next = t1 + cutBeats * beat; i++;
+    }
+    return plan;
+  }
+  // ---- variants for ad testing ----
+  function variants({ song, hooks, sections, firstShots, versions }) {
+    const out = [], slug = (song || "song").toUpperCase().replace(/[^A-Z0-9]+/g, "").slice(0, 12) || "SONG";
+    const H = hooks.length ? hooks : [""];
+    H.forEach((hook, hi) => sections.forEach(sec => firstShots.forEach(fs => { for (let v = 1; v <= versions; v++) {
+      out.push({ id: slug + "-H" + (hi + 1) + "-S" + sec + "-" + (fs === "broll" ? "B" : "P") + "-V" + v, hook, startBar: sec, firstShot: fs, seed: 1000 * (hi + 1) + 10 * sec + v + (fs === "broll" ? 500 : 0) });
+    } })));
+    return out;
+  }
+  // ---- caption wrapping (measure(text) -> width) ----
+  function wrap(text, maxWidth, measure) {
+    const words = text.split(/\s+/).filter(Boolean), lines = []; let cur = "";
+    for (const w of words) { const t = cur ? cur + " " + w : w; if (measure(t) <= maxWidth || !cur) cur = t; else { lines.push(cur); cur = w; } }
+    if (cur) lines.push(cur);
+    return lines;
+  }
+  // ---- color: stats for auto-matching clips (YCbCr, 0..1) ----
+  // rgba: Uint8ClampedArray from getImageData. Returns { mean: [Y, Cb, Cr], std: [Y, Cb, Cr] }
+  function colorStats(rgba) {
+    const n = rgba.length / 4, sum = [0, 0, 0], sq = [0, 0, 0];
+    for (let i = 0; i < rgba.length; i += 4) {
+      const r = rgba[i] / 255, g = rgba[i + 1] / 255, b = rgba[i + 2] / 255;
+      const v = [0.299 * r + 0.587 * g + 0.114 * b, -0.168736 * r - 0.331264 * g + 0.5 * b + 0.5, 0.5 * r - 0.418688 * g - 0.081312 * b + 0.5];
+      for (let k = 0; k < 3; k++) { sum[k] += v[k]; sq[k] += v[k] * v[k]; }
+    }
+    const mean = sum.map(x => x / n), std = sq.map((x, k) => Math.sqrt(Math.max(1e-8, x / n - mean[k] * mean[k])));
+    return { mean, std };
+  }
+  function mergeStats(list) {   // average several frames' stats
+    const mean = [0, 1, 2].map(k => list.reduce((a, s) => a + s.mean[k], 0) / list.length);
+    const std = [0, 1, 2].map(k => list.reduce((a, s) => a + s.std[k], 0) / list.length);
+    return { mean, std };
+  }
+  // per-channel YCbCr transfer that moves `src` stats onto `ref` (what the shader applies); limits keep it natural
+  function matchParams(src, ref) {
+    const scale = [0, 1, 2].map(k => Math.max(0.5, Math.min(2, ref.std[k] / Math.max(1e-3, src.std[k]))));
+    return { srcMean: src.mean, refMean: ref.mean, scale };
+  }
+  function applyMatch(ycc, m) { return ycc.map((v, k) => (v - m.srcMean[k]) * m.scale[k] + m.refMean[k]); }
+
+  // ---- AI scenes: a shot list sized to the song's bars ----
+  // barEnergy: dB per bar (index 0 = bar 1). Returns scenes with time, bars, energy, lyrics and a camera note.
+  function sceneList({ segStart, segEnd, bpm, firstBarStart, barsPerScene, maxSec, timeline, barEnergy }) {
+    const barLen = 240 / bpm, out = [];
+    const firstBar = Math.max(1, Math.round((segStart - firstBarStart) / barLen) + 1);
+    // energy relative to this song's own quietest and loudest bars (a flat song is all "mid")
+    const lo = barEnergy.length ? Math.min(...barEnergy) : 0, hi = barEnergy.length ? Math.max(...barEnergy) : 0;
+    for (let bar = firstBar, n = 1; ; bar += barsPerScene, n++) {
+      const t0 = firstBarStart + (bar - 1) * barLen; if (t0 >= segEnd - 0.2) break;
+      const t1 = Math.min(segEnd, t0 + barsPerScene * barLen), last = bar + barsPerScene - 1;
+      const e = barEnergy.slice(bar - 1, last), avg = e.length ? e.reduce((a, b) => a + b, 0) / e.length : (lo + hi) / 2;
+      const pos = hi - lo >= 3 ? (avg - lo) / (hi - lo) : 0.5;
+      const energy = pos > 0.66 ? "high" : pos < 0.33 ? "low" : "mid";
+      const lyrics = timeline.filter(l => l.bar >= bar && l.bar <= last).map(l => l.text);
+      out.push({ n, bars: [bar, last], t0, t1, seconds: Math.min(maxSec, t1 - t0), energy, lyrics, camera: CAMERA[energy] });
+    }
+    return out;
+  }
+  const CAMERA = {
+    low: "slow push-in or a still, locked-off shot; soft light; minimal movement",
+    mid: "smooth tracking or orbiting shot; steady motion with the beat",
+    high: "dynamic camera: fast dolly, whip-pan or crane; bold light and motion",
+  };
+  function scenePrompt(sc, cfg) {
+    const words = sc.lyrics.length ? "The feeling of: \u201c" + sc.lyrics.join(" / ") + "\u201d (show it visually, no words on screen)." : "Instrumental moment: atmosphere only.";
+    return [cfg.style, cfg.character ? "Main character: " + cfg.character + "." : "", cfg.world ? "World: " + cfg.world + "." : "", words,
+      "Camera: " + sc.camera + ".", "Keep the character, outfit, art style and color palette identical to the other scenes.",
+      Math.round(sc.seconds) + " seconds, " + cfg.aspect + "."].filter(Boolean).join(" ");
+  }
+
+  function csv(rows) { return rows.map(r => r.map(v => { const s = String(v == null ? "" : v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(",")).join("\n"); }
+  return { colorStats, mergeStats, matchParams, applyMatch, sceneList, scenePrompt, fft, onsetEnv, loudEnv, syncOffset, lyricTimeline, barTime, cutPlan, variants, wrap, csv, syllables };
+})();
+// ---------- end Clip Factory core ----------
+
+const $ = id => document.getElementById(id);
+function toast(m) { const t = $("toast"); t.textContent = m; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 2200); }
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+let AC = null;
+const audio = () => { if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)(); if (AC.state !== "running") AC.resume().catch(() => {}); return AC; };
+const decode = buf => new Promise((res, rej) => audio().decodeAudioData(buf, res, rej));
+const mono = b => { const n = b.length, out = new Float32Array(n), c = b.numberOfChannels; for (let k = 0; k < c; k++) { const d = b.getChannelData(k); for (let i = 0; i < n; i++) out[i] += d[i] / c; } return out; };
+const later = (ms = 30) => new Promise(r => setTimeout(r, ms));
+const S = { song: null, songMono: null, takes: [], brolls: [], cover: null, scenes: [] };
+const PREF = "clipFactory.v1", prefIds = ["look", "lookAmt", "matchAmt", "grain", "vig", "aiStyle", "aiCustom", "aiChar", "aiWorld", "aiBars", "aiMax", "aiRange", "artist"];
+try { const p = JSON.parse(localStorage.getItem(PREF)) || {}; prefIds.forEach(k => { if (p[k] != null) document.getElementById(k).value = p[k]; }); } catch (e) { /* defaults */ }
+prefIds.forEach(k => document.getElementById(k).addEventListener("change", () => { const p = {}; prefIds.forEach(j => (p[j] = document.getElementById(j).value)); localStorage.setItem(PREF, JSON.stringify(p)); }));
+const bpm = () => +$("bpm").value || 75, bar1 = () => +$("bar1").value || 0, barLen = () => 240 / bpm();
+
+// ---- song ----
+$("songFile").addEventListener("change", async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  $("songInfo").textContent = "Reading…"; await later();
+  try {
+    S.song = await decode(await f.arrayBuffer()); S.songMono = mono(S.song);
+    if (!$("title").value) $("title").value = f.name.replace(/\.[^.]+$/, "");
+    $("songInfo").textContent = "Finding BPM and bars…"; await later();
+    const a = DSP.analyzeBeat([S.songMono], S.song.sampleRate, S.song.duration);
+    $("bpm").value = a.bpm; $("bar1").value = a.firstBarStart.toFixed(2);
+    $("songInfo").textContent = Math.round(S.song.duration) + " s · " + a.bpm + " BPM · " + Math.floor((S.song.duration - a.firstBarStart) / (240 / a.bpm)) + " bars";
+    for (const t of S.takes) await syncTake(t);
+    renderClips(); updateLyricInfo();
+  } catch (err) { $("songInfo").textContent = ""; toast("Couldn't read " + f.name); }
+});
+$("half").addEventListener("click", () => { $("bpm").value = Math.round(bpm() / 2 * 10) / 10; updateLyricInfo(); });
+$("dbl").addEventListener("click", () => { $("bpm").value = Math.round(bpm() * 2 * 10) / 10; updateLyricInfo(); });
+
+// ---- lyrics ----
+function timeline() { return CF.lyricTimeline($("lyrics").value, bpm(), bar1(), +$("lyricBar").value || 1); }
+function updateLyricInfo() { const t = timeline(); $("lyricInfo").textContent = t.length ? t.length + " lines: bars " + t[0].bar + "–" + t[t.length - 1].bar : ""; }
+["lyrics", "lyricBar", "bpm", "bar1"].forEach(id => $(id).addEventListener("input", updateLyricInfo));
+
+// ---- footage ----
+function videoFor(file) {
+  const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = URL.createObjectURL(file);
+  return new Promise((res, rej) => { v.onloadedmetadata = () => res(v); v.onerror = () => rej(new Error("can't play " + file.name)); }).then(fixDuration);
+}
+// some files (e.g. browser-recorded WebM) don't store their length: seek far ahead so the browser works it out
+function fixDuration(v) {
+  if (Number.isFinite(v.duration)) return v;
+  return new Promise(res => {
+    const done = () => { v.removeEventListener("durationchange", chk); v.currentTime = 0; res(v); };
+    const chk = () => { if (Number.isFinite(v.duration)) done(); };
+    v.addEventListener("durationchange", chk); v.currentTime = 1e101; setTimeout(done, 3000);
+  });
+}
+async function syncTake(t) {
+  if (!S.song) { t.sync = null; return; }
+  t.status = "syncing…"; renderClips(); await later();
+  try {
+    if (!t.audio) t.audio = mono(await decode(await t.file.arrayBuffer()));
+    if (!t.duration) t.duration = t.audio.length / S.song.sampleRate;
+    const sr = S.song.sampleRate, r = CF.syncOffset(S.songMono, sr, t.audio, sr);
+    t.sync = r; t.status = r.confidence >= 0.4 ? "synced: song starts at " + r.offset.toFixed(2) + " s" : "low confidence (" + r.confidence.toFixed(2) + "). Was the song playing out loud?";
+  } catch (e) { t.sync = null; t.status = "couldn't read this take's audio"; }
+  renderClips();
+}
+async function addClips(files, kind) {
+  for (const f of files) {
+    try {
+      const v = await videoFor(f), c = { file: f, v, duration: Number.isFinite(v.duration) ? v.duration : 0, name: f.name, focus: 0.5, status: "" };
+      if (kind === "take") { S.takes.push(c); renderClips(); await syncTake(c); } else { S.brolls.push(c); renderClips(); }
+      await sampleStats(c, kind === "take" && c.sync ? Math.max(0, c.sync.offset) : 0, kind === "take" && c.sync && S.song ? Math.min(c.duration, c.sync.offset + S.song.duration) : c.duration);
+      renderClips();
+    } catch (e) { toast("Can't play " + f.name + " here. Try Safari, or export it as 1080p H.264 MP4."); }
+  }
+}
+$("takeFiles").addEventListener("change", e => { const f = [...e.target.files]; e.target.value = ""; addClips(f, "take"); });
+$("brollFiles").addEventListener("change", e => { const f = [...e.target.files]; e.target.value = ""; addClips(f, "broll"); });
+$("coverFile").addEventListener("change", e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  const img = new Image(); img.onload = () => { S.cover = img; S.coverStats = imageStats(img); renderClips(); }; img.src = URL.createObjectURL(f);
+});
+// ---- color stats (for auto-match) ----
+const statCv = document.createElement("canvas"); statCv.width = statCv.height = 96;
+const statG = statCv.getContext("2d", { willReadFrequently: true });
+function imageStats(src) { statG.drawImage(src, 0, 0, 96, 96); return CF.colorStats(statG.getImageData(0, 0, 96, 96).data); }
+async function sampleStats(clip, from, to) {
+  const v = clip.v, list = [];
+  if (!(to > from)) { from = 0; to = clip.duration || 1; }
+  for (const f of [0.15, 0.35, 0.55, 0.75, 0.9]) { await seekTo(v, from + (to - from) * f); try { list.push(imageStats(v)); } catch (e) { /* frame not ready */ } }
+  await seekTo(v, 0);
+  clip.stats = list.length ? CF.mergeStats(list) : null;
+}
+function refStats() {
+  const r = $("matchRef").value; if (r === "off") return null;
+  if (r === "cover") return S.coverStats || null;
+  const [kind, i] = r.split(":"), list = kind === "take" ? S.takes : kind === "broll" ? S.brolls : S.scenes.map(x => x.clip).filter(Boolean);
+  return list[+i] ? list[+i].stats : null;
+}
+function refreshMatchOptions() {
+  const sel = $("matchRef"), cur = sel.value, opts = [["off", "off"]];
+  S.takes.forEach((t, i) => opts.push(["take:" + i, "🎤 " + t.name])); S.brolls.forEach((b, i) => opts.push(["broll:" + i, "🎞 " + b.name]));
+  S.scenes.map(x => x.clip).filter(Boolean).forEach((c, i) => opts.push(["scene:" + i, "✨ " + c.name]));
+  if (S.cover) opts.push(["cover", "🖼 cover art"]);
+  sel.replaceChildren(...opts.map(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; return o; }));
+  // keep the user's choice (including "off"); pick a default the first time there's something to match to
+  const fallback = S.takes.length ? "take:0" : S.brolls.length ? "broll:0" : "off";
+  sel.value = S.matchChosen && opts.some(o => o[0] === cur) ? cur : fallback;
+}
+function renderClips() {
+  refreshMatchOptions();
+  const box = $("clips"), frag = document.createDocumentFragment();
+  const row = (c, kind, list) => {
+    const d = el("div", "clip"); d.append(el("span", "n", (kind === "take" ? "🎤 " : "🎞 ") + c.name + " · " + Math.round(c.duration) + " s"));
+    if (kind === "take") {
+      d.append(el("span", c.sync && c.sync.confidence >= 0.4 ? "okc" : "badc", c.status || (S.song ? "" : "load the song to sync")));
+      // manual fallback: where the song starts in this take (seconds)
+      const ml = el("label", "f", "song starts at (s)"), mi = el("input"); mi.type = "number"; mi.step = "0.01"; mi.style.width = "80px";
+      if (c.sync) mi.value = c.sync.offset.toFixed(2);
+      mi.addEventListener("change", () => { c.sync = { offset: +mi.value || 0, confidence: 1 }; c.status = "set by hand: " + (+mi.value).toFixed(2) + " s"; renderClips(); });
+      ml.appendChild(mi); d.appendChild(ml);
+    }
+    const fl = el("label", "f", "framing"); const fr = el("input"); fr.type = "range"; fr.min = 0; fr.max = 1; fr.step = 0.05; fr.value = c.focus; fr.style.width = "90px";
+    fr.addEventListener("input", () => (c.focus = +fr.value)); fl.appendChild(fr); d.appendChild(fl);
+    const rm = el("button", "", "Remove"); rm.addEventListener("click", () => { list.splice(list.indexOf(c), 1); renderClips(); }); d.appendChild(rm);
+    frag.appendChild(d);
+  };
+  S.takes.forEach(c => row(c, "take", S.takes)); S.brolls.forEach(c => row(c, "broll", S.brolls));
+  if (S.cover) frag.appendChild(el("div", "clip", "🖼 cover art loaded"));
+  box.replaceChildren(frag);
+}
+
+// ---- drawing ----
+const cv = $("cv"), g = cv.getContext("2d");
+function setAspect(a) { const [w, h] = a === "16:9" ? [1920, 1080] : a === "1:1" ? [1080, 1080] : [1080, 1920]; if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } }
+// Color grading runs on the graphics chip (WebGL): auto-match to the reference clip, then the look, vignette and grain
+const GL = (() => {
+  const c = document.createElement("canvas"), gl = c.getContext("webgl", { preserveDrawingBuffer: true, premultipliedAlpha: false });
+  if (!gl) return null;
+  const VS = "attribute vec2 p; varying vec2 uv; void main(){ uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }";
+  const FS = `precision highp float;
+varying vec2 uv; uniform sampler2D tex; uniform vec2 res, off, size;
+uniform vec3 sMean, rMean, scale; uniform float matchOn, look, amt, grain, vig, time;
+vec3 toY(vec3 c){ return vec3(dot(c, vec3(.299,.587,.114)), dot(c, vec3(-.168736,-.331264,.5)) + .5, dot(c, vec3(.5,-.418688,-.081312)) + .5); }
+vec3 toR(vec3 y){ float Y = y.x, b = y.y - .5, r = y.z - .5; return vec3(Y + 1.402*r, Y - .344136*b - .714136*r, Y + 1.772*b); }
+vec3 sat(vec3 c, float s){ float l = dot(c, vec3(.299,.587,.114)); return mix(vec3(l), c, s); }
+vec3 con(vec3 c, float k){ return (c - .5) * k + .5; }
+vec3 split(vec3 c, vec3 sh, vec3 hi){ float l = dot(c, vec3(.299,.587,.114)); return c + sh*(1.-l)*(1.-l) + hi*l*l; }
+vec3 grade(vec3 c){
+  if (look < .5) return c;
+  if (look < 1.5) { c = split(c, vec3(.04,.02,-.01), vec3(.06,.03,-.03)); c = sat(c, .88); return con(c, .95) + .02; }
+  if (look < 2.5) { c = split(c, vec3(-.04,.03,.06), vec3(.08,.03,-.05)); return sat(con(c, 1.12), 1.05); }
+  if (look < 3.5) { c = split(c, vec3(-.02,0.,.06), vec3(-.02,.02,.05)); return con(sat(c, .75), 1.05) * .92; }
+  if (look < 4.5) { c = split(c, vec3(.05,.02,-.02), vec3(.10,.05,-.04)); return sat(c, 1.08) + .015; }
+  if (look < 5.5) { float l = dot(c, vec3(.299,.587,.114)); return con(vec3(l), 1.15); }
+  c = mix(vec3(.08,.09,.07), vec3(.95,.93,.88), c); c = sat(c, .7); return split(c, vec3(0.,.03,.01), vec3(.03,.02,-.02));
+}
+void main(){
+  vec2 p = vec2(uv.x * res.x, (1. - uv.y) * res.y), t = (p - off) / size;
+  if (t.x < 0. || t.y < 0. || t.x > 1. || t.y > 1.) { gl_FragColor = vec4(0., 0., 0., 1.); return; }
+  vec3 c = texture2D(tex, vec2(t.x, 1. - t.y)).rgb;
+  if (matchOn > 0.) { vec3 y = (toY(c) - sMean) * scale + rMean; c = mix(c, clamp(toR(y), 0., 1.), matchOn); }
+  c = mix(c, clamp(grade(c), 0., 1.), amt);
+  c *= 1. - vig * smoothstep(.3, .85, distance(uv, vec2(.5)));
+  float n = fract(sin(dot(floor(p) + vec2(time, time * 1.7), vec2(12.9898, 78.233))) * 43758.5453);
+  gl_FragColor = vec4(clamp(c + (n - .5) * grain * .10, 0., 1.), 1.);
+}`;
+  const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+  const prog = gl.createProgram();
+  try { gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog); } catch (e) { console.warn("grading off:", e.message); return null; }
+  gl.useProgram(prog);
+  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, "p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+  [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].forEach(k => gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE));
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  const U = {}; ["res", "off", "size", "sMean", "rMean", "scale", "matchOn", "look", "amt", "grain", "vig", "time"].forEach(k => (U[k] = gl.getUniformLocation(prog, k)));
+  return {
+    draw(src, w, h, off, size, o) {
+      if (c.width !== w || c.height !== h) { c.width = w; c.height = h; gl.viewport(0, 0, w, h); }
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, src);
+      gl.uniform2f(U.res, w, h); gl.uniform2f(U.off, off[0], off[1]); gl.uniform2f(U.size, size[0], size[1]);
+      const m = o.match;
+      gl.uniform1f(U.matchOn, m ? o.matchAmt : 0); gl.uniform3fv(U.sMean, m ? m.srcMean : [0, 0, 0]); gl.uniform3fv(U.rMean, m ? m.refMean : [0, 0, 0]); gl.uniform3fv(U.scale, m ? m.scale : [1, 1, 1]);
+      gl.uniform1f(U.look, o.look); gl.uniform1f(U.amt, o.amt); gl.uniform1f(U.grain, o.grain); gl.uniform1f(U.vig, o.vig); gl.uniform1f(U.time, o.time % 1000);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      return c;
+    },
+  };
+})();
+function lookOpts(stats, time) {
+  const ref = refStats();
+  return { match: ref && stats ? CF.matchParams(stats, ref) : null, matchAmt: +$("matchAmt").value, look: +$("look").value, amt: +$("lookAmt").value, grain: +$("grain").value, vig: +$("vig").value, time };
+}
+// draw a video/image filling the frame (cropped to fit), graded; `stats` = the clip's color stats for auto-match
+function drawCover(src, focus, zoom = 1, stats = null, time = 0) {
+  const sw = src.videoWidth || src.naturalWidth || src.width, sh = src.videoHeight || src.naturalHeight || src.height; if (!sw || !sh) return;
+  const s = Math.max(cv.width / sw, cv.height / sh) * zoom, w = sw * s, h = sh * s, off = [(cv.width - w) * focus, (cv.height - h) / 2];
+  if (GL) { try { g.drawImage(GL.draw(src, cv.width, cv.height, off, [w, h], lookOpts(stats, time)), 0, 0); return; } catch (e) { /* fall back to ungraded */ } }
+  g.drawImage(src, off[0], off[1], w, h);
+}
+const FONT = "-apple-system, 'SF Pro Display', Helvetica, Arial, sans-serif";
+function textBox(lines, y, size, opts = {}) {
+  g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
+  lines.forEach((ln, i) => {
+    const yy = y + i * size * 1.18;
+    if (opts.box) { const w = g.measureText(ln.text || ln).width + size * 0.8; g.fillStyle = "rgba(0,0,0,.55)"; g.fillRect(cv.width / 2 - w / 2, yy - size * 0.62, w, size * 1.24); }
+    if (ln.words) {   // karaoke line: words drawn one by one, current word highlighted
+      const total = g.measureText(ln.text).width; let x = cv.width / 2 - total / 2;
+      ln.words.forEach(w => {
+        const t = w.w + " ", ww = g.measureText(t).width;
+        g.textAlign = "left"; g.lineWidth = size * 0.14; g.strokeStyle = "rgba(0,0,0,.85)"; g.strokeText(t, x, yy);
+        g.fillStyle = w.state === "now" ? "#FFD54A" : w.state === "past" ? "#FFFFFF" : "rgba(255,255,255,.62)"; g.fillText(t, x, yy); x += ww;
+      });
+      g.textAlign = "center";
+    } else { if (!opts.box) { g.lineWidth = size * 0.14; g.strokeStyle = "rgba(0,0,0,.85)"; g.strokeText(ln, cv.width / 2, yy); } g.fillStyle = "#fff"; g.fillText(ln, cv.width / 2, yy); }
+  });
+}
+function drawCaptions(tl, t, style) {
+  if (style === "none") return;
+  const line = tl.find(l => t >= l.t0 && t < l.t1); if (!line) return;
+  const vert = cv.height > cv.width, size = Math.round((style === "karaoke" ? (vert ? 74 : 64) : (vert ? 50 : 46)) * cv.height / (vert ? 1920 : 1080));
+  g.font = "800 " + size + "px " + FONT;
+  const maxW = cv.width * (vert ? 0.84 : 0.8);
+  if (style === "karaoke") {
+    const words = line.words.map(w => ({ ...w, state: t >= w.t1 ? "past" : t >= w.t0 ? "now" : "next" }));
+    const rows = []; let cur = [];
+    for (const w of words) { const test = cur.concat([w]).map(x => x.w).join(" "); if (cur.length && g.measureText(test).width > maxW) { rows.push(cur); cur = [w]; } else cur.push(w); }
+    if (cur.length) rows.push(cur);
+    textBox(rows.map(r => ({ text: r.map(x => x.w).join(" ") + " ", words: r })), cv.height * (vert ? 0.6 : 0.78) - (rows.length - 1) * size * 0.6, size);
+  } else {
+    const rows = CF.wrap(line.text, maxW, s => g.measureText(s).width);
+    textBox(rows, cv.height * (vert ? 0.7 : 0.86) - (rows.length - 1) * size * 0.6, size, { box: true });
+  }
+}
+function drawHook(text, alpha) {
+  if (!text) return; const vert = cv.height > cv.width, size = Math.round((vert ? 64 : 58) * cv.height / (vert ? 1920 : 1080));
+  g.save(); g.globalAlpha = alpha; g.font = "800 " + size + "px " + FONT;
+  textBox(CF.wrap(text, cv.width * 0.84, s => g.measureText(s).width), cv.height * (vert ? 0.16 : 0.14), size, { box: true }); g.restore();
+}
+function drawEnd(text, alpha) {
+  g.save(); g.globalAlpha = alpha * 0.88; g.fillStyle = "#000"; g.fillRect(0, 0, cv.width, cv.height); g.globalAlpha = alpha;
+  const vert = cv.height > cv.width, art = Math.min(cv.width, cv.height) * (vert ? 0.62 : 0.42);
+  if (S.cover) g.drawImage(S.cover, (cv.width - art) / 2, cv.height * (vert ? 0.26 : 0.16), art, art);
+  const size = Math.round((vert ? 66 : 56) * cv.height / (vert ? 1920 : 1080)); g.font = "800 " + size + "px " + FONT;
+  textBox(CF.wrap(text || ("Out now · " + $("artist").value), cv.width * 0.84, s => g.measureText(s).width), cv.height * (vert ? 0.26 : 0.16) + art + size * 1.3, size);
+  g.restore();
+}
+
+// ---- playback / render engine ----
+let job = null;   // { stop() }
+function settings(over = {}) {
+  const startBar = +$("startBar").value || 1, len = +$("lenBars").value, segStart = CF.barTime(startBar, bpm(), bar1());
+  const segEnd = len > 0 ? Math.min(S.song.duration, segStart + len * barLen()) : S.song.duration;
+  return Object.assign({ aspect: $("aspect").value, segStart, segEnd, cutBeats: +$("cut").value, brollRatio: +$("broll").value, capStyle: $("capStyle").value, hook: $("hook").value, endCard: $("endCard").value, seed: 1, firstShot: "take", startBar }, over);
+}
+async function seekTo(v, t) { if (Math.abs(v.currentTime - t) < 0.02) return; await new Promise(res => { const done = () => { v.removeEventListener("seeked", done); res(); }; v.addEventListener("seeked", done); v.currentTime = Math.max(0, Math.min(v.duration - 0.05, t)); setTimeout(done, 1500); }); }
+async function run(opts, record) {
+  if (!S.song) { toast("Load the song first"); return null; }
+  if (job) job.stop();
+  setAspect(opts.aspect);
+  const usable = S.takes.filter(t => t.sync && t.sync.confidence >= 0.4);
+  const plan = CF.cutPlan({ segStart: opts.segStart, segEnd: opts.segEnd, bpm: bpm(), firstBarStart: bar1(), cutBeats: opts.cutBeats, takes: usable, brolls: S.brolls, brollRatio: opts.brollRatio, seed: opts.seed, firstShot: opts.firstShot });
+  const tl = timeline();
+  // line up every take at the start point, paused
+  await Promise.all(usable.map(t => seekTo(t.v, opts.segStart + t.sync.offset)));
+  const c = audio(), src = c.createBufferSource(), gain = c.createGain(), dest = c.createMediaStreamDestination(), an = c.createAnalyser();
+  src.buffer = S.song; src.connect(gain); gain.connect(an); gain.connect(dest); if (!record) gain.connect(c.destination);
+  an.fftSize = 1024; const bins = new Uint8Array(an.frequencyBinCount);
+  const dur = opts.segEnd - opts.segStart, T0 = c.currentTime + 0.25;
+  gain.gain.setValueAtTime(0, T0); gain.gain.linearRampToValueAtTime(1, T0 + 0.08);
+  gain.gain.setValueAtTime(1, T0 + dur - 0.6); gain.gain.linearRampToValueAtTime(0, T0 + dur);
+  src.start(T0, opts.segStart, dur + 0.05);
+  let rec = null, chunks = [], mime = "";
+  if (record) {
+    const stream = cv.captureStream(30); dest.stream.getAudioTracks().forEach(tr => stream.addTrack(tr));
+    mime = ["video/mp4;codecs=avc1.640028,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"].find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || "";
+    rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 10_000_000 } : {});
+    rec.ondataavailable = e => e.data.size && chunks.push(e.data); rec.start(500);
+  }
+  let started = false, stopped = false, pre = new Set();
+  const scenes = S.scenes.filter(sc => sc.use && sc.clip && sc.t1 > opts.segStart && sc.t0 < opts.segEnd).map(sc => ({ ...sc, pre: false }));
+  const finished = new Promise(resolve => {
+    const frame = () => {
+      if (stopped) return;
+      const now = c.currentTime, t = opts.segStart + (now - T0);
+      if (!started && now >= T0) { started = true; usable.forEach(tk => tk.v.play().catch(() => {})); }
+      const seg = plan.find(p => t >= p.t0 && t < p.t1) || plan[plan.length - 1];
+      // keep takes in sync; prepare upcoming b-roll
+      usable.forEach(tk => { const want = t + tk.sync.offset; if (started && Math.abs(tk.v.currentTime - want) > 0.12 && want < tk.v.duration) tk.v.currentTime = want; });
+      plan.forEach((p, i) => { if (p.type === "broll" && !pre.has(i) && p.t0 - t < 1.2 && p.t0 > t && !(seg && seg.type === "broll" && seg.idx === p.idx)) { pre.add(i); const b = S.brolls[p.idx]; b.v.pause(); b.v.currentTime = p.inPoint; } });
+      g.fillStyle = "#000"; g.fillRect(0, 0, cv.width, cv.height);
+      // AI scenes: get each one ready a second early, play it on its bars
+      scenes.forEach(sc => { if (!sc.pre && sc.t0 - t < 1 && sc.t0 > t) { sc.pre = true; sc.clip.v.pause(); sc.clip.v.currentTime = 0; } });
+      const scene = scenes.find(sc => t >= sc.t0 && t < Math.min(sc.t1, sc.t0 + sc.clip.duration));
+      if (scene) {
+        const v = scene.clip.v, want = t - scene.t0;
+        if (v.paused) v.play().catch(() => {}); if (Math.abs(v.currentTime - want) > 0.15) v.currentTime = want;
+        drawCover(v, scene.clip.focus, 1, scene.clip.stats, now);
+      } else if (seg && seg.type === "take") drawCover(usable[seg.idx].v, usable[seg.idx].focus, 1, usable[seg.idx].stats, now);
+      else if (seg && seg.type === "broll") { const b = S.brolls[seg.idx]; if (b.v.paused && t >= seg.t0) b.v.play().catch(() => {}); drawCover(b.v, b.focus, 1, b.stats, now); }
+      else if (S.cover) { an.getByteFrequencyData(bins); let lo = 0; for (let i = 1; i < 12; i++) lo += bins[i]; const pulse = 1 + 0.025 * (lo / 12 / 255); drawCover(S.cover, 0.5, (1.06 + 0.06 * ((t - opts.segStart) / Math.max(1, dur))) * pulse, S.coverStats, now); g.fillStyle = "rgba(0,0,0,.35)"; g.fillRect(0, 0, cv.width, cv.height); }
+      const left = opts.segEnd - t, endLen = Math.min(2.2, dur * 0.2), endOn = (opts.endCard || S.cover) && left < endLen;
+      const endAlpha = endOn ? Math.min(1, (endLen - left) / 0.4) : 0;
+      if (endAlpha < 0.5) drawCaptions(tl, t, opts.capStyle);   // captions give way to the end card
+      const since = t - opts.segStart; if (opts.hook && since < 2.5) drawHook(opts.hook, since < 2.1 ? 1 : (2.5 - since) / 0.4);
+      if (endOn) drawEnd(opts.endCard, endAlpha);
+      $("prog").firstChild.style.width = Math.max(0, Math.min(100, 100 * (t - opts.segStart) / dur)) + "%";
+      if (now >= T0 + dur + 0.15) { finish(); return; }
+      requestAnimationFrame(frame);
+    };
+    const finish = () => {
+      if (stopped) return; stopped = true; try { src.stop(); } catch (e) {}
+      usable.forEach(tk => tk.v.pause()); S.brolls.forEach(b => b.v.pause()); S.scenes.forEach(sc => sc.clip && sc.clip.v.pause());
+      if (rec) { rec.onstop = () => resolve(new Blob(chunks, { type: mime || "video/webm" })); rec.stop(); } else resolve(null);
+    };
+    job = { stop: finish };
+    requestAnimationFrame(frame);
+  });
+  const blob = await finished; job = null; $("prog").firstChild.style.width = "0%";
+  return blob;
+}
+function save(blob, name) {
+  const ext = blob.type.includes("mp4") ? "mp4" : "webm", url = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = url; a.download = name + "." + ext; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+  return name + "." + ext;
+}
+const slug = () => ($("title").value || "song").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "song";
+$("preview").addEventListener("click", () => { if (!S.song) { toast("Load the song first"); return; } $("status").textContent = "previewing…"; run(settings(), false).then(() => ($("status").textContent = "")); });
+$("stop").addEventListener("click", () => { if (job) job.stop(); });
+$("render").addEventListener("click", async () => {
+  if (!S.song) { toast("Load the song first"); return; }
+  const o = settings(); $("status").textContent = "recording in real time (" + Math.round(o.segEnd - o.segStart) + " s). Keep this tab in front…";
+  const blob = await run(o, true); if (!blob) return;
+  const name = save(blob, slug() + "-" + o.aspect.replace(":", "x") + "-bar" + o.startBar); $("status").textContent = "saved " + name;
+});
+// ---- variants ----
+function variantList() {
+  const hooks = $("vHooks").value.split("\n").map(s => s.trim()).filter(Boolean);
+  const sections = $("vSections").value.split(/[,\s]+/).map(Number).filter(n => n >= 1);
+  const fsSel = $("vFirst").value, firstShots = fsSel === "both" ? ["take", "broll"] : [fsSel];
+  return CF.variants({ song: $("title").value, hooks, sections, firstShots, versions: Math.max(1, Math.min(3, +$("vVersions").value || 1)) });
+}
+function updateCount() { const v = variantList(), secs = v.length * (+$("lenBars").value || 8) * barLen(); $("vCount").textContent = v.length + " videos · about " + Math.ceil(secs / 60) + " min to render"; }
+["vHooks", "vSections", "vFirst", "vVersions", "lenBars", "bpm"].forEach(id => $(id).addEventListener("input", updateCount));
+$("renderAll").addEventListener("click", async () => {
+  if (!S.song) { toast("Load the song first"); return; }
+  const list = variantList(); if (!list.length) { toast("Add at least one start bar"); return; }
+  const rows = [["id", "file", "format", "start bar", "bars", "hook", "first shot", "captions", "cut every (beats)", "b-roll"]];
+  for (let i = 0; i < list.length; i++) {
+    const v = list[i], o = settings({ hook: v.hook, seed: v.seed, firstShot: v.firstShot, startBar: v.startBar, segStart: CF.barTime(v.startBar, bpm(), bar1()) });
+    const len = +$("lenBars").value || 8; o.segEnd = Math.min(S.song.duration, o.segStart + len * barLen());
+    $("status").textContent = "rendering " + (i + 1) + " of " + list.length + ": " + v.id;
+    const blob = await run(o, true); if (!blob) { $("status").textContent = "stopped"; return; }
+    const file = save(blob, v.id); rows.push([v.id, file, o.aspect, v.startBar, len, v.hook, v.firstShot === "broll" ? "b-roll" : "performance", o.capStyle, o.cutBeats, o.brollRatio]);
+    await later(400);
+  }
+  const url = URL.createObjectURL(new Blob([CF.csv(rows)], { type: "text/csv" })), a = document.createElement("a");
+  a.href = url; a.download = slug() + "-variants.csv"; document.body.appendChild(a); a.click(); a.remove();
+  $("status").textContent = "done: " + list.length + " videos + " + slug() + "-variants.csv";
+});
+// ---- look preview: one graded frame from the first clip ----
+async function showFrame() {
+  setAspect($("aspect").value);
+  const c = S.takes[0] || S.brolls[0] || (S.scenes.find(x => x.clip) || {}).clip;
+  g.fillStyle = "#000"; g.fillRect(0, 0, cv.width, cv.height);
+  if (c) { await seekTo(c.v, Math.min(c.duration * 0.5, (c.sync ? Math.max(0, c.sync.offset) : 0) + 10)); drawCover(c.v, c.focus, 1, c.stats, 1); }
+  else if (S.cover) drawCover(S.cover, 0.5, 1.06, S.coverStats, 1);
+  else toast("Add footage or cover art first");
+}
+$("lookPrev").addEventListener("click", showFrame);
+$("matchRef").addEventListener("change", () => (S.matchChosen = true));
+["look", "lookAmt", "grain", "vig", "matchRef", "matchAmt"].forEach(id => $(id).addEventListener("input", () => { if (!job) showFrame(); }));
+
+// ---- AI scenes ----
+function barEnergies() {
+  const x = S.songMono, sr = S.song.sampleRate, bl = barLen(), out = [];
+  for (let b = 0; bar1() + b * bl < S.song.duration - bl * 0.5; b++) {
+    const s0 = Math.floor((bar1() + b * bl) * sr), s1 = Math.min(x.length, Math.floor(s0 + bl * sr)); let e = 0;
+    for (let i = s0; i < s1; i += 4) e += x[i] * x[i];
+    out.push(10 * Math.log10(e / Math.max(1, (s1 - s0) / 4) + 1e-12));
+  }
+  return out;
+}
+function aiCfg() {
+  const st = $("aiStyle").value === "custom" ? ($("aiCustom").value || "Cinematic.") : $("aiStyle").value;
+  return { style: st, character: $("aiChar").value.trim(), world: $("aiWorld").value.trim(), aspect: { "9:16": "9:16 vertical", "16:9": "16:9 widescreen", "1:1": "1:1 square" }[$("aspect").value] };
+}
+const mmss = t => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
+function renderScenes() {
+  const box = $("scenes");
+  if (!S.scenes.length) { box.replaceChildren(el("p", "small", "No scenes yet. Load the song, then Make scene list.")); return; }
+  const frag = document.createDocumentFragment();
+  S.scenes.forEach(sc => {
+    const d = el("div", "clip"), cb = el("input"); cb.type = "checkbox"; cb.checked = sc.use; cb.addEventListener("change", () => (sc.use = cb.checked));
+    d.append(cb, el("span", "", "Scene " + sc.n), el("span", "small", "bars " + sc.bars[0] + "–" + sc.bars[1] + " · " + mmss(sc.t0) + " · " + Math.round(sc.seconds) + " s · " + sc.energy));
+    d.append(el("span", "n small", sc.lyrics.length ? "“" + sc.lyrics.join(" / ") + "”" : "(instrumental)"));
+    d.append(el("span", sc.clip ? "okc" : "small", sc.clip ? "✨ " + sc.clip.name : "no clip yet"));
+    if (sc.clip) { const rm = el("button", "", "Remove clip"); rm.addEventListener("click", () => { sc.clip = null; renderScenes(); renderClips(); }); d.appendChild(rm); }
+    frag.appendChild(d);
+  });
+  box.replaceChildren(frag);
+}
+$("aiMake").addEventListener("click", () => {
+  if (!S.song) { toast("Load the song first"); return; }
+  const whole = $("aiRange").value === "song", startBar = +$("startBar").value || 1, len = +$("lenBars").value;
+  const segStart = whole ? bar1() : CF.barTime(startBar, bpm(), bar1());
+  const segEnd = whole || !(len > 0) ? S.song.duration : Math.min(S.song.duration, segStart + len * barLen());
+  const old = S.scenes;
+  S.scenes = CF.sceneList({ segStart, segEnd, bpm: bpm(), firstBarStart: bar1(), barsPerScene: +$("aiBars").value, maxSec: +$("aiMax").value, timeline: timeline(), barEnergy: barEnergies() })
+    .map((sc, i) => ({ ...sc, use: true, clip: old[i] && old[i].bars[0] === sc.bars[0] ? old[i].clip : null }));
+  renderScenes(); toast(S.scenes.length + " scenes planned");
+});
+function promptList() { const cfg = aiCfg(); return S.scenes.map(sc => "Scene " + sc.n + " (bars " + sc.bars[0] + "-" + sc.bars[1] + ", " + mmss(sc.t0) + ", " + Math.round(sc.seconds) + " s): " + CF.scenePrompt(sc, cfg)); }
+$("aiCopy").addEventListener("click", async () => {
+  if (!S.scenes.length) { toast("Make the scene list first"); return; }
+  try { await navigator.clipboard.writeText(promptList().join("\n\n")); toast("Prompts copied"); } catch (e) { toast("Copy failed"); }
+});
+$("aiClaude").addEventListener("click", async () => {
+  if (!S.scenes.length) { toast("Make the scene list first"); return; }
+  const cfg = aiCfg(), text = ["I'm making an AI-generated music video for my song \"" + ($("title").value || "untitled") + "\" by " + $("artist").value + " (" + bpm() + " BPM).",
+    "Style: " + cfg.style, "Main character: " + (cfg.character || "(none)"), "World: " + (cfg.world || "(open)"), "",
+    "Rewrite each scene below into a vivid prompt for an AI video generator. Rules: keep the character, outfit, art style and palette identical in every scene; show the lyric's meaning through action and setting, never text on screen; one clear action per scene; match the camera note and the length; under 60 words each. Then add a 1-sentence story arc that connects the scenes. Return a numbered list, one prompt per scene.", "",
+    ...promptList()].join("\n");
+  try { await navigator.clipboard.writeText(text); toast("Copied for Claude"); } catch (e) { toast("Copy failed"); }
+});
+$("aiFiles").addEventListener("change", async e => {
+  const files = [...e.target.files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })); e.target.value = "";
+  if (!S.scenes.length) { toast("Make the scene list first"); return; }
+  for (const f of files) {
+    const sc = S.scenes.find(x => !x.clip); if (!sc) { toast("Every scene already has a clip"); break; }
+    try { const v = await videoFor(f); sc.clip = { v, name: f.name, duration: v.duration, focus: 0.5, stats: null }; renderScenes(); await sampleStats(sc.clip, 0, v.duration); }
+    catch (err) { toast("Can't play " + f.name + " here. Try Safari, or export as H.264 MP4."); }
+  }
+  renderScenes(); renderClips();
+});
+renderScenes();
+setAspect("9:16"); g.fillStyle = "#000"; g.fillRect(0, 0, cv.width, cv.height); updateCount();
+$("aspect").addEventListener("change", () => { setAspect($("aspect").value); g.fillStyle = "#000"; g.fillRect(0, 0, cv.width, cv.height); });
+</script>
+</body>
+</html>
